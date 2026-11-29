@@ -34,6 +34,7 @@
 #include "app_files.h"
 #include "app_storage.h"
 #include "app_services.h"
+#include "audio_player.h"
 #include "uart_loader.h"
 #include "cmsis_os2.h"
 /* USER CODE END Includes */
@@ -588,6 +589,16 @@ uint32_t Svc_GateDispatch(uint32_t a0, uint32_t a1, uint32_t a2)
     case SDK_SVC_ESP_CTL:
       return (uint32_t)AppSvc_EspControl(a0, a1, a2);
 
+    case SDK_SVC_AUDIO_PLAY:
+      return (uint32_t)AppSvc_AudioPlay((const SDK_Note_t *)a0, a1, a2);
+
+    case SDK_SVC_AUDIO_STOP:
+      AppSvc_AudioStop();
+      return (uint32_t)SDK_OK;
+
+    case SDK_SVC_AUDIO_CTL:
+      return (uint32_t)AppSvc_AudioControl(a0, a1, a2);
+
     default:
       return 0U;
   }
@@ -752,6 +763,9 @@ void Custom_SVC_Handler_C(uint32_t *svc_args)
     case SDK_SVC_FLASH_WRITE:
     case SDK_SVC_TEMP_GET:
     case SDK_SVC_ESP_CTL:
+    case SDK_SVC_AUDIO_PLAY:
+    case SDK_SVC_AUDIO_STOP:
+    case SDK_SVC_AUDIO_CTL:
       Svc_EnterGate(svc_args, svc_number);
       break;
 
@@ -786,17 +800,8 @@ void Custom_SVC_Handler_C(uint32_t *svc_args)
       svc_args[0] = AppSvc_GetInputState((SDK_InputState_t *)svc_args[0]) ? 1U : 0U;
       break;
 
-    case SDK_SVC_AUDIO_PLAY:
-      svc_args[0] = (uint32_t)AppSvc_AudioPlay((const SDK_Note_t *)svc_args[0], svc_args[1], svc_args[2]);
-      break;
-
-    case SDK_SVC_AUDIO_STOP:
-      AppSvc_AudioStop();
-      svc_args[0] = (uint32_t)SDK_OK;
-      break;
-
     case SDK_SVC_AUDIO_STATUS:
-      svc_args[0] = Beeper_IsSequencePlaying() ? 1U : 0U;
+      svc_args[0] = (AudioPlayer_IsGameAudioPlaying() || Beeper_IsSequencePlaying()) ? 1U : 0U;
       break;
 
     case SDK_SVC_GPIO_GET_CAPS:

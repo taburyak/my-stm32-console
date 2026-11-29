@@ -28,12 +28,21 @@ typedef enum
     AP_CMD_STOP,
     AP_CMD_PAUSE,
     AP_CMD_NEXT,
-    AP_CMD_PREV
+    AP_CMD_PREV,
+    AP_CMD_GAME_MIDI,
+    AP_CMD_GAME_FILE,
+    AP_CMD_GAME_STOP,
+    AP_CMD_GAME_RELEASE,
+    AP_CMD_SEQ_START
 } ap_cmd_t;
 
 CCMRAM_BUF static StackType_t  s_task_stack[AUDIO_TASK_STACK_WORDS];
 CCMRAM_BUF static StaticTask_t s_task_tcb;
 static osThreadId_t            s_task = NULL;
+static StaticSemaphore_t       s_ack_sem_cb;
+static osSemaphoreId_t         s_ack_sem = NULL;
+static StaticSemaphore_t       s_cmd_mutex_cb;
+static osMutexId_t             s_cmd_mutex = NULL;
 
 /* Read buffer, FIL and the folder-scan DIR/FILINFO live in external FSMC SRAM to save internal RAM;
  * sd_diskio bounces ext-SRAM buffers through its internal scratch sector, so SDIO DMA never targets FSMC */
@@ -60,6 +69,28 @@ static char                         s_req_path[AUDIO_PLAYER_PATH_MAX];
 static char                         s_cur_path[AUDIO_PLAYER_PATH_MAX];
 static char                         s_title[AUDIO_PLAYER_TITLE_MAX];
 static char                         s_artist[AUDIO_PLAYER_TITLE_MAX];
+
+/* Game audio ownership & background MIDI note sequencer */
+static volatile bool     s_game_active    = false;
+static volatile bool     s_game_file_mode = false;
+static volatile bool     s_game_file_loop = false;
+static volatile bool     s_cmd_result     = false;
+static bool              s_paused_by_game = false;
+static uint32_t          s_resume_pos     = 0U;
+static char              s_resume_path[AUDIO_PLAYER_PATH_MAX];
+
+CCMRAM_BUF static Beeper_Note_t s_seq_notes[BEEPER_SEQ_MAX_NOTES];
+static uint8_t           s_seq_len        = 0U;
+static uint8_t           s_seq_idx        = 0U;
+static uint8_t           s_seq_ch         = 0U;
+static uint8_t           s_seq_cur_note   = 0xFFU;
+static bool              s_seq_loop       = false;
+static volatile bool     s_seq_active     = false;
+static uint32_t          s_seq_next_tick  = 0U;
+static uint8_t           s_req_seq_len    = 0U;
+static uint8_t           s_req_seq_ch     = 0U;
+static bool              s_req_seq_loop   = false;
+static bool              s_req_file_loop  = false;
 
 static void ap_post(ap_cmd_t cmd, const char *path)
 {
@@ -337,6 +368,127 @@ static void ap_advance(bool manual)
     }
 }
 
+static uint8_t ap_freq_to_midi(uint16_t hz)
+{
+    /* C8..B8 = MIDI 108..119 */
+    static const uint16_t s_c8_b8[12] = {
+        4186U, 4435U, 4699U, 4978U, 5274U, 5588U, 5920U, 6272U, 6645U, 7040U, 7459U, 7902U
+    };
+    if (hz == 0U)
+    {
+        return 0xFFU;
+    }
+    /* Legacy games pass freq_hz=1 as a generic "beep on" flag; map sub-audible values to E5 */
+    if (hz < 20U)
+    {
+        return 76U;
+    }
+    uint32_t f   = hz;
+    int32_t  oct = 9;
+    while (f < 4069U && oct > 1)
+    {
+        f <<= 1;
+        oct--;
+    }
+    while (f > 8137U && oct < 10)
+    {
+        f >>= 1;
+        oct++;
+    }
+    uint8_t  best     = 0U;
+    uint32_t best_err = 0xFFFFFFFFU;
+    for (uint8_t i = 0U; i < 12U; i++)
+    {
+        uint32_t err = (f > s_c8_b8[i]) ? (f - s_c8_b8[i]) : (s_c8_b8[i] - f);
+        if (err < best_err)
+        {
+            best_err = err;
+            best     = i;
+        }
+    }
+    int32_t note = oct * 12 + (int32_t)best;
+    if (note < 12)  note = 12;
+    if (note > 127) note = 127;
+    return (uint8_t)note;
+}
+
+static void ap_seq_stop(void)
+{
+    if (s_seq_cur_note != 0xFFU && VS1053_IsMidiMode())
+    {
+        VS1053_MidiNoteOff(s_seq_ch, s_seq_cur_note, 0U);
+    }
+    s_seq_cur_note = 0xFFU;
+    s_seq_active   = false;
+}
+
+static void ap_seq_step(void)
+{
+    if (!s_seq_active || !VS1053_IsMidiMode())
+    {
+        s_seq_active = false;
+        return;
+    }
+    if (s_seq_cur_note != 0xFFU)
+    {
+        VS1053_MidiNoteOff(s_seq_ch, s_seq_cur_note, 0U);
+        s_seq_cur_note = 0xFFU;
+    }
+    if (s_seq_idx >= s_seq_len)
+    {
+        if (!s_seq_loop || s_seq_len == 0U)
+        {
+            s_seq_active = false;
+            return;
+        }
+        s_seq_idx = 0U;
+    }
+    Beeper_Note_t n    = s_seq_notes[s_seq_idx++];
+    uint8_t       midi = ap_freq_to_midi(n.freq_hz);
+    if (midi != 0xFFU)
+    {
+        VS1053_MidiNoteOn(s_seq_ch, midi, 100U);
+        s_seq_cur_note = midi;
+    }
+    s_seq_next_tick = HAL_GetTick() + ((n.duration_ms > 0U) ? n.duration_ms : 10U);
+}
+
+static void ap_suspend_for_game(void)
+{
+    if (s_state != AUDIO_STATE_IDLE && !s_game_file_mode)
+    {
+        if (s_state == AUDIO_STATE_PLAYING && s_cur_path[0] != '\0')
+        {
+            snprintf(s_resume_path, sizeof(s_resume_path), "%s", s_cur_path);
+            s_resume_pos     = s_bytes_sent;
+            s_paused_by_game = true;
+        }
+        ap_close(true);
+    }
+}
+
+static bool ap_ensure_game_midi(void)
+{
+    s_game_active = true;
+    ap_suspend_for_game();
+    if (s_game_file_mode && s_state != AUDIO_STATE_IDLE)
+    {
+        ap_close(true);
+        s_game_file_mode = false;
+    }
+    if (VS1053_IsMidiMode())
+    {
+        return true;
+    }
+    if (!VS1053_EnterMidiMode())
+    {
+        return false;
+    }
+    /* Default retro lead on channel 0 for legacy sys_audio_play() sequences */
+    VS1053_MidiProgram(0U, 0U, 80U);
+    return true;
+}
+
 static void ap_handle_cmd(void)
 {
     char path[AUDIO_PLAYER_PATH_MAX];
@@ -452,6 +604,87 @@ static void ap_handle_cmd(void)
             break;
         }
 
+        case AP_CMD_GAME_MIDI:
+            s_cmd_result = ap_ensure_game_midi();
+            if (s_ack_sem != NULL) (void)osSemaphoreRelease(s_ack_sem);
+            break;
+
+        case AP_CMD_GAME_FILE:
+            ap_seq_stop();
+            s_game_active = true;
+            ap_suspend_for_game();
+            if (s_state != AUDIO_STATE_IDLE)
+            {
+                ap_close(true);
+            }
+            VS1053_ExitMidiMode();
+            s_game_file_mode = true;
+            s_game_file_loop = s_req_file_loop;
+            ap_open(path);
+            s_cmd_result = (s_state == AUDIO_STATE_PLAYING);
+            if (!s_cmd_result)
+            {
+                s_game_file_mode = false;
+            }
+            if (s_ack_sem != NULL) (void)osSemaphoreRelease(s_ack_sem);
+            break;
+
+        case AP_CMD_GAME_STOP:
+            ap_seq_stop();
+            if (VS1053_IsMidiMode())
+            {
+                VS1053_MidiAllNotesOff();
+            }
+            if (s_game_file_mode && s_state != AUDIO_STATE_IDLE)
+            {
+                ap_close(true);
+                s_game_file_mode = false;
+            }
+            if (s_ack_sem != NULL) (void)osSemaphoreRelease(s_ack_sem);
+            break;
+
+        case AP_CMD_GAME_RELEASE:
+            ap_seq_stop();
+            if (VS1053_IsMidiMode())
+            {
+                VS1053_MidiAllNotesOff();
+                VS1053_ExitMidiMode();
+            }
+            if (s_game_file_mode && s_state != AUDIO_STATE_IDLE)
+            {
+                ap_close(true);
+            }
+            s_game_file_mode = false;
+            s_game_active    = false;
+            if (s_paused_by_game)
+            {
+                s_paused_by_game = false;
+                ap_open(s_resume_path);
+                if (s_state == AUDIO_STATE_PLAYING && s_resume_pos > 0U && s_resume_pos < s_file_size)
+                {
+                    if (f_lseek(s_file, s_resume_pos) == FR_OK)
+                    {
+                        s_bytes_sent = s_resume_pos;
+                    }
+                }
+            }
+            if (s_ack_sem != NULL) (void)osSemaphoreRelease(s_ack_sem);
+            break;
+
+        case AP_CMD_SEQ_START:
+            ap_seq_stop();
+            if (ap_ensure_game_midi())
+            {
+                s_seq_len    = s_req_seq_len;
+                s_seq_ch     = s_req_seq_ch;
+                s_seq_loop   = s_req_seq_loop;
+                s_seq_idx    = 0U;
+                s_seq_active = (s_seq_len > 0U);
+                ap_seq_step();
+            }
+            if (s_ack_sem != NULL) (void)osSemaphoreRelease(s_ack_sem);
+            break;
+
         default:
             break;
     }
@@ -495,7 +728,18 @@ static bool ap_feed(void)
             }
             ap_close(fr != FR_OK);
             printf("[AUDIO] Finished '/%s'\r\n", s_cur_path);
-            if (fr == FR_OK && s_cmd == AP_CMD_NONE)
+            if (s_game_file_mode)
+            {
+                if (fr == FR_OK && s_game_file_loop && s_cmd == AP_CMD_NONE)
+                {
+                    ap_open(s_cur_path);
+                }
+                else
+                {
+                    s_game_file_mode = false;
+                }
+            }
+            else if (fr == FR_OK && s_cmd == AP_CMD_NONE)
             {
                 ap_advance(false);
             }
@@ -640,14 +884,30 @@ static void AudioPlayerTask(void *argument)
     {
         if (wait)
         {
-            uint32_t timeout = (s_state == AUDIO_STATE_PLAYING) ? AUDIO_FIFO_WAIT_MS : osWaitForever;
-            (void)osThreadFlagsWait(AUDIO_FLAG_CMD, osFlagsWaitAny, timeout);
+            uint32_t timeout = osWaitForever;
+            if (s_state == AUDIO_STATE_PLAYING)
+            {
+                timeout = AUDIO_FIFO_WAIT_MS;
+            }
+            else if (s_seq_active)
+            {
+                int32_t rem = (int32_t)(s_seq_next_tick - HAL_GetTick());
+                timeout = (rem > 0) ? (uint32_t)rem : 0U;
+            }
+            if (timeout > 0U)
+            {
+                (void)osThreadFlagsWait(AUDIO_FLAG_CMD, osFlagsWaitAny, timeout);
+            }
         }
         if (s_cmd != AP_CMD_NONE)
         {
             ap_handle_cmd();
         }
-        if (s_state == AUDIO_STATE_IDLE && s_sfx_req != 0U)
+        if (s_seq_active && (int32_t)(HAL_GetTick() - s_seq_next_tick) >= 0)
+        {
+            ap_seq_step();
+        }
+        if (s_state == AUDIO_STATE_IDLE && !s_game_active && s_sfx_req != 0U)
         {
             uint8_t kind = s_sfx_req;
             s_sfx_req = 0U;
@@ -663,6 +923,19 @@ void AudioPlayer_Init(void)
     {
         return;
     }
+    const osSemaphoreAttr_t sattr = {
+        .name    = "audio_ack",
+        .cb_mem  = &s_ack_sem_cb,
+        .cb_size = sizeof(s_ack_sem_cb)
+    };
+    s_ack_sem = osSemaphoreNew(1U, 0U, &sattr);
+    const osMutexAttr_t mattr = {
+        .name    = "audio_cmd",
+        .cb_mem  = &s_cmd_mutex_cb,
+        .cb_size = sizeof(s_cmd_mutex_cb)
+    };
+    s_cmd_mutex = osMutexNew(&mattr);
+
     /* Above the LVGL/GUI task so heavy redraws cannot starve the 2 KB decoder FIFO */
     const osThreadAttr_t attr = {
         .name       = "AudioPlayer",
@@ -763,13 +1036,111 @@ bool AudioPlayer_IsAudioFile(const char *name)
 
 bool AudioPlayer_PlaySysSound(uint8_t kind)
 {
-    if (s_task == NULL || !VS1053_IsPresent() || s_state != AUDIO_STATE_IDLE)
+    if (s_task == NULL || !VS1053_IsPresent() || s_state != AUDIO_STATE_IDLE || s_game_active || VS1053_IsMidiMode())
     {
         return false;
     }
     s_sfx_req = kind;
     (void)osThreadFlagsSet(s_task, AUDIO_FLAG_CMD);
     return true;
+}
+
+static bool ap_post_sync(ap_cmd_t cmd, const char *path, uint32_t timeout_ms)
+{
+    if (s_task == NULL || s_ack_sem == NULL)
+    {
+        return false;
+    }
+    if (s_cmd_mutex != NULL)
+    {
+        (void)osMutexAcquire(s_cmd_mutex, osWaitForever);
+    }
+    (void)osSemaphoreAcquire(s_ack_sem, 0U);
+    ap_post(cmd, path);
+    bool ok = (osSemaphoreAcquire(s_ack_sem, timeout_ms) == osOK);
+    if (s_cmd_mutex != NULL)
+    {
+        (void)osMutexRelease(s_cmd_mutex);
+    }
+    return ok;
+}
+
+bool AudioPlayer_GameEnsureMidi(void)
+{
+    if (!VS1053_IsPresent())
+    {
+        return false;
+    }
+    if (s_game_active && VS1053_IsMidiMode())
+    {
+        return true;
+    }
+    return ap_post_sync(AP_CMD_GAME_MIDI, NULL, 300U) && s_cmd_result;
+}
+
+void AudioPlayer_GamePlayNotes(const Beeper_Note_t *notes, uint32_t count, uint8_t ch, bool loop)
+{
+    if (notes == NULL || count == 0U || s_task == NULL)
+    {
+        return;
+    }
+    if (count > BEEPER_SEQ_MAX_NOTES)
+    {
+        count = BEEPER_SEQ_MAX_NOTES;
+    }
+    if (s_cmd_mutex != NULL)
+    {
+        (void)osMutexAcquire(s_cmd_mutex, osWaitForever);
+    }
+    memcpy(s_seq_notes, notes, count * sizeof(Beeper_Note_t));
+    s_req_seq_len  = (uint8_t)count;
+    s_req_seq_ch   = ch & 0x0FU;
+    s_req_seq_loop = loop;
+    (void)osSemaphoreAcquire(s_ack_sem, 0U);
+    ap_post(AP_CMD_SEQ_START, NULL);
+    (void)osSemaphoreAcquire(s_ack_sem, 300U);
+    if (s_cmd_mutex != NULL)
+    {
+        (void)osMutexRelease(s_cmd_mutex);
+    }
+}
+
+bool AudioPlayer_GamePlayFile(const char *sd_path, bool loop)
+{
+    if (sd_path == NULL || !VS1053_IsPresent() || !SDCard_IsMounted())
+    {
+        return false;
+    }
+    s_req_file_loop = loop;
+    return ap_post_sync(AP_CMD_GAME_FILE, sd_path, 400U) && s_cmd_result;
+}
+
+void AudioPlayer_GameStop(void)
+{
+    if (!s_game_active)
+    {
+        return;
+    }
+    (void)ap_post_sync(AP_CMD_GAME_STOP, NULL, 300U);
+}
+
+void AudioPlayer_ReleaseFromGame(void)
+{
+    if (!s_game_active)
+    {
+        return;
+    }
+    (void)ap_post_sync(AP_CMD_GAME_RELEASE, NULL, 500U);
+}
+
+bool AudioPlayer_IsGameAudioPlaying(void)
+{
+    return s_seq_active || (s_game_file_mode && s_state == AUDIO_STATE_PLAYING);
+}
+
+bool AudioPlayer_IsGameFilePlaying(void)
+{
+    return s_game_file_mode && (s_state == AUDIO_STATE_PLAYING);
 }
 
 AudioPlayer_State_t AudioPlayer_GetState(void)

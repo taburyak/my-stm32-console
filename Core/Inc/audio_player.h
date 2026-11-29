@@ -5,6 +5,7 @@
 extern "C" {
 #endif
 
+#include "beeper.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -80,6 +81,15 @@ bool AudioPlayer_PlaySysSound(uint8_t kind);
 AudioPlayer_State_t AudioPlayer_GetState(void);
 /** @brief Snapshot of the current track; decoder fields are only valid while not idle. */
 void AudioPlayer_GetStatus(AudioPlayer_Status_t *st);
+
+/* ---- Game audio ownership (priority: game > music player > system sounds) ---- */
+bool AudioPlayer_GameEnsureMidi(void);
+void AudioPlayer_GamePlayNotes(const Beeper_Note_t *notes, uint32_t count, uint8_t ch, bool loop);
+bool AudioPlayer_GamePlayFile(const char *sd_path, bool loop);
+void AudioPlayer_GameStop(void);
+void AudioPlayer_ReleaseFromGame(void);
+bool AudioPlayer_IsGameAudioPlaying(void);
+bool AudioPlayer_IsGameFilePlaying(void);
 
 #ifdef __cplusplus
 }

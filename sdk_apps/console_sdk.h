@@ -394,6 +394,51 @@ SDK_SYSCALL bool sys_audio_is_playing(void)
     return SDK_SVC_CALL0(SDK_SVC_AUDIO_STATUS) != 0U;
 }
 
+/* ---- VS1053 RT-MIDI & game audio track helpers ---- */
+SDK_SYSCALL bool sys_midi_available(void)
+{
+    return SDK_SVC_CALL1(SDK_SVC_AUDIO_CTL, SDK_AUDIO_OP_IS_MIDI) != 0U;
+}
+
+SDK_SYSCALL int32_t sys_midi_bank_program(uint8_t ch, uint8_t bank, uint8_t prog)
+{
+    uint32_t p1 = ((uint32_t)(ch & 0x0FU) << 16) | ((uint32_t)(bank & 0x7FU) << 8) | (uint32_t)(prog & 0x7FU);
+    return (int32_t)SDK_SVC_CALL2(SDK_SVC_AUDIO_CTL, SDK_AUDIO_OP_MIDI_PROGRAM, p1);
+}
+
+SDK_SYSCALL int32_t sys_midi_program(uint8_t ch, uint8_t prog)
+{
+    return sys_midi_bank_program(ch, 0U, prog);
+}
+
+SDK_SYSCALL int32_t sys_midi_note_on(uint8_t ch, uint8_t note, uint8_t vel)
+{
+    uint32_t p1 = ((uint32_t)(ch & 0x0FU) << 16) | ((uint32_t)(note & 0x7FU) << 8) | (uint32_t)(vel & 0x7FU);
+    return (int32_t)SDK_SVC_CALL2(SDK_SVC_AUDIO_CTL, SDK_AUDIO_OP_MIDI_NOTE_ON, p1);
+}
+
+SDK_SYSCALL int32_t sys_midi_note_off(uint8_t ch, uint8_t note)
+{
+    uint32_t p1 = ((uint32_t)(ch & 0x0FU) << 16) | ((uint32_t)(note & 0x7FU) << 8);
+    return (int32_t)SDK_SVC_CALL2(SDK_SVC_AUDIO_CTL, SDK_AUDIO_OP_MIDI_NOTE_OFF, p1);
+}
+
+SDK_SYSCALL int32_t sys_midi_cc(uint8_t ch, uint8_t cc, uint8_t val)
+{
+    uint32_t p1 = ((uint32_t)(ch & 0x0FU) << 16) | ((uint32_t)(cc & 0x7FU) << 8) | (uint32_t)(val & 0x7FU);
+    return (int32_t)SDK_SVC_CALL2(SDK_SVC_AUDIO_CTL, SDK_AUDIO_OP_MIDI_CC, p1);
+}
+
+SDK_SYSCALL void sys_midi_all_off(void)
+{
+    (void)SDK_SVC_CALL1(SDK_SVC_AUDIO_CTL, SDK_AUDIO_OP_MIDI_ALL_OFF);
+}
+
+SDK_SYSCALL int32_t sys_audio_play_file(const char *path, uint32_t flags)
+{
+    return (int32_t)SDK_SVC_CALL3(SDK_SVC_AUDIO_CTL, SDK_AUDIO_OP_PLAY_FILE, path, flags);
+}
+
 SDK_SYSCALL int32_t sys_gpio_get_caps(SDK_GpioCaps_t *dst)
 {
     return (int32_t)SDK_SVC_CALL1(SDK_SVC_GPIO_GET_CAPS, dst);

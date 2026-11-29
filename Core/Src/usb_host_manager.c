@@ -147,6 +147,11 @@ void USBHostManager_Init(void)
     g_usb_dbg.mouse_x           = 160;
     g_usb_dbg.mouse_y           = 120;
 
+    /* Reset OTG_FS core so a warm/SWD reset never inherits stale host-channel state */
+    __HAL_RCC_USB_OTG_FS_FORCE_RESET();
+    HAL_Delay(5);
+    __HAL_RCC_USB_OTG_FS_RELEASE_RESET();
+
     /* STM32F407 OTG_FS Host hardware transceiver setup:
      * Enable internal FS transceiver power (PWRDWN) and bypass VBUS sensing
      * (NOVBUSSENS) since PA9 VBUS is not routed on this board. */

@@ -1,6 +1,9 @@
 #include "app_services.h"
+#include "app_files.h"
 #include "app_loader.h"
+#include "audio_player.h"
 #include "beeper.h"
+#include "vs1053.h"
 #include "usb_host_manager.h"
 #include "ili9341_simple.h"
 #include "temp_sensor.h"
@@ -122,13 +125,96 @@ int32_t AppSvc_AudioPlay(const SDK_Note_t *notes, uint32_t count, uint32_t flags
     {
         return SDK_ERR_INVALID;
     }
-    Beeper_PlaySequence((const Beeper_Note_t *)notes, count, (flags & SDK_AUDIO_LOOP) != 0U);
+    if (Beeper_IsMuted())
+    {
+        return SDK_OK;
+    }
+    if (VS1053_IsPresent() && !AudioPlayer_IsGameFilePlaying())
+    {
+        uint8_t ch = (uint8_t)((flags >> 8) & 0x0FU);
+        AudioPlayer_GamePlayNotes((const Beeper_Note_t *)notes, count, ch, (flags & SDK_AUDIO_LOOP) != 0U);
+    }
+    else
+    {
+        Beeper_PlaySequence((const Beeper_Note_t *)notes, count, (flags & SDK_AUDIO_LOOP) != 0U);
+    }
     return SDK_OK;
 }
 
 void AppSvc_AudioStop(void)
 {
     Beeper_StopSequence();
+    AudioPlayer_GameStop();
+}
+
+int32_t AppSvc_AudioControl(uint32_t op, uint32_t p1, uint32_t p2)
+{
+    switch (op)
+    {
+        case SDK_AUDIO_OP_IS_MIDI:
+            return VS1053_IsPresent() ? 1 : 0;
+
+        case SDK_AUDIO_OP_MIDI_NOTE_ON:
+            if (Beeper_IsMuted())
+            {
+                return SDK_OK;
+            }
+            if (!AudioPlayer_GameEnsureMidi())
+            {
+                return SDK_ERR_NOT_SUPPORTED;
+            }
+            VS1053_MidiNoteOn((uint8_t)(p1 >> 16), (uint8_t)(p1 >> 8), (uint8_t)p1);
+            return SDK_OK;
+
+        case SDK_AUDIO_OP_MIDI_NOTE_OFF:
+            if (!VS1053_IsMidiMode())
+            {
+                return SDK_ERR_NOT_SUPPORTED;
+            }
+            VS1053_MidiNoteOff((uint8_t)(p1 >> 16), (uint8_t)(p1 >> 8), (uint8_t)p1);
+            return SDK_OK;
+
+        case SDK_AUDIO_OP_MIDI_PROGRAM:
+            if (!AudioPlayer_GameEnsureMidi())
+            {
+                return SDK_ERR_NOT_SUPPORTED;
+            }
+            VS1053_MidiProgram((uint8_t)(p1 >> 16), (uint8_t)(p1 >> 8), (uint8_t)p1);
+            return SDK_OK;
+
+        case SDK_AUDIO_OP_MIDI_CC:
+            if (!AudioPlayer_GameEnsureMidi())
+            {
+                return SDK_ERR_NOT_SUPPORTED;
+            }
+            VS1053_MidiControl((uint8_t)(p1 >> 16), (uint8_t)(p1 >> 8), (uint8_t)p1);
+            return SDK_OK;
+
+        case SDK_AUDIO_OP_MIDI_ALL_OFF:
+            VS1053_MidiAllNotesOff();
+            return SDK_OK;
+
+        case SDK_AUDIO_OP_PLAY_FILE:
+        {
+            char sd_path[128];
+            if (!AppFiles_ResolvePath((const char *)p1, sd_path, sizeof(sd_path)))
+            {
+                return SDK_ERR_INVALID;
+            }
+            if (Beeper_IsMuted())
+            {
+                return SDK_OK;
+            }
+            if (!VS1053_IsPresent())
+            {
+                return SDK_ERR_NOT_SUPPORTED;
+            }
+            return AudioPlayer_GamePlayFile(sd_path, (p2 & SDK_AUDIO_LOOP) != 0U) ? SDK_OK : SDK_ERR_NOT_FOUND;
+        }
+
+        default:
+            return SDK_ERR_INVALID;
+    }
 }
 
 /* ---- User GPIO: pins an app may drive. Add entries to expose them (check the schematic first) ---- */
@@ -291,6 +377,7 @@ int32_t AppSvc_EspControl(uint32_t op, uint32_t p1, uint32_t p2)
 void AppSvc_ResetHardware(void)
 {
     Beeper_StopSequence();
+    AudioPlayer_ReleaseFromGame();
     lcdWaitDMAIdle(&hdma_memtomem_dma2_stream0);
     (void)ESPCompanion_HudRestore();
 

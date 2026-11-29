@@ -77,6 +77,7 @@ typedef struct {
 #define SDK_SVC_GPIO_READ       48U
 #define SDK_SVC_TEMP_GET        49U /* blocking (kernel gate): a0=0 -> MCU temp (0.1 C), a0=1 -> Ext DS18B20 temp (0.1 C) */
 #define SDK_SVC_ESP_CTL         50U /* blocking (kernel gate): ESP32-C6 Companion HUD / RGB LED / Weather query */
+#define SDK_SVC_AUDIO_CTL       51U /* blocking (kernel gate): VS1053 RT-MIDI & game audio track control */
 
 #define SDK_TEMP_SRC_MCU        0U
 #define SDK_TEMP_SRC_EXT        1U
@@ -89,6 +90,17 @@ typedef struct {
 #define SDK_ESP_OP_HUD_LINE     2U /* a1=line(0..5), a2=const char* text */
 #define SDK_ESP_OP_LED_RGB      3U /* a1=packed RGB888 ((r<<16)|(g<<8)|b) */
 #define SDK_ESP_OP_HUD_RESTORE  4U /* exits Game HUD mode back to standard 3-page Companion HUD */
+
+/* ---- SDK_SVC_AUDIO_CTL sub-operations ---- */
+#define SDK_AUDIO_OP_IS_MIDI       0U /* returns 1 if VS1053 RT-MIDI is available, 0 if buzzer only */
+#define SDK_AUDIO_OP_MIDI_NOTE_ON  1U /* a1=(ch<<16)|(note<<8)|vel */
+#define SDK_AUDIO_OP_MIDI_NOTE_OFF 2U /* a1=(ch<<16)|(note<<8)|vel */
+#define SDK_AUDIO_OP_MIDI_PROGRAM  3U /* a1=(ch<<16)|(bank<<8)|prog */
+#define SDK_AUDIO_OP_MIDI_CC       4U /* a1=(ch<<16)|(cc<<8)|val */
+#define SDK_AUDIO_OP_MIDI_ALL_OFF  5U /* silence all MIDI channels */
+#define SDK_AUDIO_OP_PLAY_FILE     6U /* a1=const char* path (e.g. "res:bgm.mp3"), a2=flags (SDK_AUDIO_LOOP) */
+
+#define SDK_MIDI_CH_DRUMS       9U /* General MIDI percussion channel (0-based) */
 
 #define SDK_SLEEP_MAX_MS        1000U
 
@@ -269,6 +281,7 @@ typedef struct {
 /* ---- SDK_SVC_AUDIO_*: note sequence copied by the OS and played in the background ---- */
 #define SDK_AUDIO_MAX_NOTES     64U
 #define SDK_AUDIO_LOOP          (1UL << 0)
+#define SDK_AUDIO_CH(ch)        (((uint32_t)(ch) & 0x0FUL) << 8)
 
 /* The buzzer has a fixed pitch: freq_hz > 0 sounds, 0 is a rest */
 typedef struct {

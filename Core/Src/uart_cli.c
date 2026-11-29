@@ -1166,7 +1166,7 @@ static void cmd_ui(const char *arg)
 static void cmd_snd(const char *arg)
 {
     const char *sub = skip_ws(arg);
-    char word[8] = {0};
+    char word[12] = {0};
     size_t wi = 0U;
     while (*sub != '\0' && *sub != ' ' && *sub != '\t' && wi + 1U < sizeof(word))
     {
@@ -1280,6 +1280,42 @@ static void cmd_snd(const char *arg)
             (void)HAL_IWDG_Refresh(&hiwdg);
         }
         VS1053_SineStop();
+        cli_puts("Done.\r\n");
+    }
+    else if (str_eq_ci(word, "miditest"))
+    {
+        if (AudioPlayer_GetState() != AUDIO_STATE_IDLE)
+        {
+            cli_puts("ERR: stop playback first ('snd stop')\r\n");
+            return;
+        }
+        if (!VS1053_EnterMidiMode())
+        {
+            cli_puts("ERR: failed to enter RT-MIDI mode\r\n");
+            return;
+        }
+        cli_puts("RT-MIDI test: piano + synth + drums...\r\n");
+        VS1053_MidiProgram(0U, 0U, 0U);  /* Acoustic Grand Piano */
+        VS1053_MidiProgram(1U, 0U, 80U); /* Square Lead */
+        static const uint8_t notes[4] = { 60U, 64U, 67U, 72U };
+        for (uint32_t i = 0U; i < 4U; i++)
+        {
+            VS1053_MidiNoteOn(0U, notes[i], 100U);
+            VS1053_MidiNoteOn(9U, (i == 0U || i == 2U) ? 36U : 38U, 110U); /* kick / snare */
+            if (i == 3U)
+            {
+                VS1053_MidiNoteOn(1U, 79U, 90U);
+            }
+            osDelay(250);
+            (void)HAL_IWDG_Refresh(&hiwdg);
+            VS1053_MidiNoteOff(0U, notes[i], 0U);
+            if (i == 3U)
+            {
+                VS1053_MidiNoteOff(1U, 79U, 0U);
+            }
+        }
+        VS1053_MidiAllNotesOff();
+        VS1053_ExitMidiMode();
         cli_puts("Done.\r\n");
     }
     else if (str_eq_ci(word, "vol"))

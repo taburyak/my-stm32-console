@@ -17,8 +17,8 @@ static SDK_EXT_BSS uint16_t s_anim[ANIM_W * ANIM_H];
 static SDK_EXT_BSS uint16_t s_full[SDK_SCREEN_W * SDK_SCREEN_H];
 
 static const SDK_Note_t s_melody[] = {
-    { 1, 120 }, { 0, 60 }, { 1, 120 }, { 0, 60 }, { 1, 300 }, { 0, 150 },
-    { 1, 80 },  { 0, 40 }, { 1, 80 },  { 0, 40 }, { 1, 80 },  { 0, 300 },
+    { 523, 120 }, { 0, 40 }, { 659, 120 }, { 0, 40 }, { 784, 180 }, { 0, 60 },
+    { 1046, 220 }, { 0, 80 }, { 784, 120 }, { 0, 40 }, { 1046, 260 }, { 0, 200 },
 };
 
 static void draw_hex(uint16_t x, uint16_t y, uint32_t v, uint8_t digits)
@@ -86,7 +86,7 @@ static void draw_static(void)
     sys_draw_text(170, ROW(5), "EXT 0.1C:", COLOR_WHITE, COLOR_DARK_BG, 1);
     sys_draw_text(10, ROW(6), "ESP32:", COLOR_WHITE, COLOR_DARK_BG, 1);
     sys_draw_text(170, ROW(6), "WTH 0.1C:", COLOR_WHITE, COLOR_DARK_BG, 1);
-    sys_draw_text(10, ROW(7), "A:PLAY DN:LOOP UP:STOP B:BENCH X:TEMP", COLOR_AMBER, COLOR_DARK_BG, 1);
+    sys_draw_text(10, ROW(7), "A:PLAY DN:LOOP UP:STOP RT:SFX B:BENCH X:TEMP", COLOR_AMBER, COLOR_DARK_BG, 1);
 
     SDK_GpioCaps_t caps;
     sdk_memset(&caps, 0, sizeof(caps));
@@ -158,6 +158,19 @@ void app_main(void)
         if (pressed & KEY_UP)
         {
             sys_audio_stop();
+        }
+        if (pressed & KEY_RIGHT)
+        {
+            if (sys_midi_available())
+            {
+                (void)sys_midi_program(1U, 12U); /* Marimba SFX on ch 1 while melody runs on ch 0 */
+                (void)sys_midi_note_on(1U, 72U + (uint8_t)(t % 12U), 110U);
+                (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 36U, 110U);
+            }
+            else
+            {
+                sys_beep(30);
+            }
         }
         if (pressed & KEY_B)
         {

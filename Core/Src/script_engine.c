@@ -1286,6 +1286,47 @@ static bool sc_call_builtin(const char *name, int32_t *args, uint8_t argc, uint1
         }
         return true;
     }
+    if (sc_streq(name, "midi_available") || sc_streq(name, "sys_midi_available"))
+    {
+        *out = sys_midi_available() ? 1 : 0;
+        return true;
+    }
+    if (sc_streq(name, "midi_prog") || sc_streq(name, "sys_midi_program"))
+    {
+        if (argc >= 2U)
+        {
+            *out = sys_midi_program((uint8_t)args[0], (uint8_t)args[1]);
+        }
+        return true;
+    }
+    if (sc_streq(name, "midi_note") || sc_streq(name, "sys_midi_note"))
+    {
+        if (argc >= 3U)
+        {
+            uint8_t vel = (uint8_t)args[2];
+            *out = (vel > 0U) ? sys_midi_note_on((uint8_t)args[0], (uint8_t)args[1], vel)
+                              : sys_midi_note_off((uint8_t)args[0], (uint8_t)args[1]);
+        }
+        return true;
+    }
+    if (sc_streq(name, "midi_cc") || sc_streq(name, "sys_midi_cc"))
+    {
+        if (argc >= 3U)
+        {
+            *out = sys_midi_cc((uint8_t)args[0], (uint8_t)args[1], (uint8_t)args[2]);
+        }
+        return true;
+    }
+    if (sc_streq(name, "midi_off") || sc_streq(name, "sys_midi_all_off"))
+    {
+        sys_midi_all_off();
+        return true;
+    }
+    if (sc_streq(name, "audio_stop") || sc_streq(name, "sys_audio_stop"))
+    {
+        sys_audio_stop();
+        return true;
+    }
     if (sc_streq(name, "temp_mcu") || sc_streq(name, "sys_get_mcu_temp_deci"))
     {
         *out = sys_get_mcu_temp_deci();

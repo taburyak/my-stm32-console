@@ -20,6 +20,7 @@ extern "C" {
 #define VS1053_SCI_HDAT1        0x09U
 #define VS1053_SCI_WRAM         0x06U
 #define VS1053_SCI_WRAMADDR     0x07U
+#define VS1053_SCI_AIADDR       0x0AU
 #define VS1053_SCI_VOL          0x0BU
 
 /* SCI_MODE bits */
@@ -78,6 +79,22 @@ bool     VS1053_IsDifferential(void);
 uint8_t  VS1053_SineCode(uint32_t hz, uint32_t *actual_hz);
 bool     VS1053_SineStart(uint8_t code);
 void     VS1053_SineStop(void);
+
+/**
+ * @brief Switch between normal stream decoding and Real-Time General MIDI synthesis.
+ *        Performs a soft reset while preserving SCI_VOL, SCI_BASS and SM_DIFF.
+ */
+bool     VS1053_EnterMidiMode(void);
+void     VS1053_ExitMidiMode(void);
+bool     VS1053_IsMidiMode(void);
+
+/** @brief Send raw MIDI bytes over SDI in RT-MIDI mode (each byte padded to 2 bytes). */
+void     VS1053_MidiSend(const uint8_t *midi_bytes, uint32_t len);
+void     VS1053_MidiNoteOn(uint8_t ch, uint8_t note, uint8_t vel);
+void     VS1053_MidiNoteOff(uint8_t ch, uint8_t note, uint8_t vel);
+void     VS1053_MidiProgram(uint8_t ch, uint8_t bank, uint8_t prog);
+void     VS1053_MidiControl(uint8_t ch, uint8_t cc, uint8_t val);
+void     VS1053_MidiAllNotesOff(void);
 
 #ifdef __cplusplus
 }

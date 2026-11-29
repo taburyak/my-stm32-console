@@ -3,6 +3,8 @@
 #include "fatfs.h"
 #include "sdcard_fatfs.h"
 #include "status_led.h"
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -119,6 +121,22 @@ static void AppFiles_FullPath(char *full, bool is_res, const char *rel)
     snprintf(full, APP_FILES_FULL_MAX, "%s/%s%s%s",
              is_res ? APP_FILES_RES_ROOT : APP_FILES_DATA_ROOT, AppLoader_GetAppName(),
              (rel[0] != '\0') ? "/" : "", rel);
+}
+
+bool AppFiles_ResolvePath(const char *user_path, char *out_full, size_t max_len)
+{
+    if (user_path == NULL || out_full == NULL || max_len < APP_FILES_FULL_MAX)
+    {
+        return false;
+    }
+    char rel[SDK_FILE_PATH_MAX + 1U];
+    bool is_res = false;
+    if (!AppFiles_CopyPath(user_path, rel, false, &is_res))
+    {
+        return false;
+    }
+    AppFiles_FullPath(out_full, is_res, rel);
+    return true;
 }
 
 /* Creates every missing directory on the way to the file in a full path */

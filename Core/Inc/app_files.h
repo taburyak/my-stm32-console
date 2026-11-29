@@ -2,6 +2,8 @@
 #define APP_FILES_H
 
 #include "console_abi.h"
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* SD file access for the sandboxed app (SDK_SVC_FILE_*); called from the syscall gate */
@@ -16,5 +18,8 @@ int32_t AppFiles_Remove(const char *path);
 
 /* Closes every handle left open by the app (privileged task context) */
 void AppFiles_CloseAll(void);
+
+/** @brief Validate and resolve an app-relative or "res:" path into a FatFs SD path. */
+bool AppFiles_ResolvePath(const char *user_path, char *out_full, size_t max_len);
 
 #endif /* APP_FILES_H */

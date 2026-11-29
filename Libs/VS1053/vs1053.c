@@ -1,4 +1,5 @@
 #include "vs1053.h"
+#include "rtmidi1053b.h"
 #include "cmsis_os2.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
@@ -29,9 +30,10 @@
 #define VS1053_PARA_BYTERATE    0x1E05U
 #define VS1053_PARA_ENDFILL     0x1E06U
 
-static SPI_HandleTypeDef *s_spi     = NULL;
-static bool               s_present = false;
-static uint8_t            s_version = 0U;
+static SPI_HandleTypeDef *s_spi       = NULL;
+static bool               s_present   = false;
+static bool               s_midi_mode = false;
+static uint8_t            s_version   = 0U;
 
 /* SPI2 is shared by the player task (SDI stream) and the CLI/UI (SCI registers) */
 static StaticSemaphore_t  s_bus_mutex_cb;
@@ -225,8 +227,9 @@ static bool vs_soft_reset(uint16_t extra_mode)
 
 static bool vs_init_once(void)
 {
-    s_present = false;
-    s_version = 0U;
+    s_present   = false;
+    s_midi_mode = false;
+    s_version   = 0U;
     vs_lock();
 
 #ifdef VS1053_INIT_XRESET_PIN
@@ -504,5 +507,147 @@ void VS1053_SineStop(void)
     vs_sdi_write(seq, sizeof(seq));
     uint16_t mode = VS1053_ReadReg(VS1053_SCI_MODE);
     VS1053_WriteReg(VS1053_SCI_MODE, (uint16_t)(mode & ~VS1053_SM_TESTS));
+    vs_unlock();
+}
+
+static void vs_load_plugin(const uint16_t *plugin, uint32_t words)
+{
+    uint32_t i = 0U;
+    while (i < words)
+    {
+        uint8_t  reg = (uint8_t)plugin[i++];
+        uint16_t n   = plugin[i++];
+        if ((n & 0x8000U) != 0U)
+        {
+            n &= 0x7FFFU;
+            uint16_t val = plugin[i++];
+            while (n-- > 0U)
+            {
+                VS1053_WriteReg(reg, val);
+            }
+        }
+        else
+        {
+            while (n-- > 0U)
+            {
+                VS1053_WriteReg(reg, plugin[i++]);
+            }
+        }
+    }
+}
+
+static bool vs_switch_midi_mode(bool enable)
+{
+    if (!s_present)
+    {
+        return false;
+    }
+    vs_lock();
+    if (s_midi_mode == enable)
+    {
+        vs_unlock();
+        return true;
+    }
+    uint16_t mode = VS1053_ReadReg(VS1053_SCI_MODE);
+    uint16_t vol  = VS1053_ReadReg(VS1053_SCI_VOL);
+    uint16_t bass = VS1053_ReadReg(VS1053_SCI_BASS);
+    bool ok = vs_soft_reset((uint16_t)(mode & VS1053_SM_DIFF));
+    VS1053_WriteReg(VS1053_SCI_VOL, vol);
+    VS1053_WriteReg(VS1053_SCI_BASS, bass);
+    if (ok && enable)
+    {
+        vs_load_plugin(s_rtmidi_plugin, sizeof(s_rtmidi_plugin) / sizeof(s_rtmidi_plugin[0]));
+        VS1053_WriteReg(VS1053_SCI_AIADDR, 0x0050U);
+        HAL_Delay(2);
+        (void)vs_wait_dreq(VS1053_DREQ_TIMEOUT_MS);
+    }
+    s_midi_mode = ok && enable;
+    vs_unlock();
+    return ok;
+}
+
+bool VS1053_EnterMidiMode(void)
+{
+    return vs_switch_midi_mode(true);
+}
+
+void VS1053_ExitMidiMode(void)
+{
+    if (s_midi_mode)
+    {
+        (void)vs_switch_midi_mode(false);
+    }
+}
+
+bool VS1053_IsMidiMode(void)
+{
+    return s_present && s_midi_mode;
+}
+
+void VS1053_MidiSend(const uint8_t *midi_bytes, uint32_t len)
+{
+    if (!s_present || !s_midi_mode || midi_bytes == NULL || len == 0U)
+    {
+        return;
+    }
+    uint8_t sdi[VS1053_SDI_CHUNK];
+    vs_lock();
+    while (len > 0U)
+    {
+        uint32_t batch = (len > (VS1053_SDI_CHUNK / 2U)) ? (VS1053_SDI_CHUNK / 2U) : len;
+        for (uint32_t i = 0U; i < batch; i++)
+        {
+            sdi[i * 2U]      = 0x00U;
+            sdi[i * 2U + 1U] = midi_bytes[i];
+        }
+        if (vs_wait_dreq(VS1053_DREQ_TIMEOUT_MS))
+        {
+            vs_sdi_chunk(sdi, (uint16_t)(batch * 2U));
+        }
+        midi_bytes += batch;
+        len        -= batch;
+    }
+    vs_unlock();
+}
+
+void VS1053_MidiNoteOn(uint8_t ch, uint8_t note, uint8_t vel)
+{
+    uint8_t msg[3] = { (uint8_t)(0x90U | (ch & 0x0FU)), (uint8_t)(note & 0x7FU), (uint8_t)(vel & 0x7FU) };
+    VS1053_MidiSend(msg, sizeof(msg));
+}
+
+void VS1053_MidiNoteOff(uint8_t ch, uint8_t note, uint8_t vel)
+{
+    uint8_t msg[3] = { (uint8_t)(0x80U | (ch & 0x0FU)), (uint8_t)(note & 0x7FU), (uint8_t)(vel & 0x7FU) };
+    VS1053_MidiSend(msg, sizeof(msg));
+}
+
+void VS1053_MidiProgram(uint8_t ch, uint8_t bank, uint8_t prog)
+{
+    uint8_t msg[5] = {
+        (uint8_t)(0xB0U | (ch & 0x0FU)), 0x00U, (uint8_t)(bank & 0x7FU),
+        (uint8_t)(0xC0U | (ch & 0x0FU)), (uint8_t)(prog & 0x7FU)
+    };
+    VS1053_MidiSend(msg, sizeof(msg));
+}
+
+void VS1053_MidiControl(uint8_t ch, uint8_t cc, uint8_t val)
+{
+    uint8_t msg[3] = { (uint8_t)(0xB0U | (ch & 0x0FU)), (uint8_t)(cc & 0x7FU), (uint8_t)(val & 0x7FU) };
+    VS1053_MidiSend(msg, sizeof(msg));
+}
+
+void VS1053_MidiAllNotesOff(void)
+{
+    if (!s_present || !s_midi_mode)
+    {
+        return;
+    }
+    vs_lock();
+    for (uint8_t ch = 0U; ch < 16U; ch++)
+    {
+        VS1053_MidiControl(ch, 123U, 0U); /* All Notes Off */
+        VS1053_MidiControl(ch, 120U, 0U); /* All Sound Off */
+    }
     vs_unlock();
 }
