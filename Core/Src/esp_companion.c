@@ -1,4 +1,5 @@
 #include "esp_companion.h"
+#include "audio_player.h"
 #include "stm32f4xx_ll_usart.h"
 #include "temp_sensor.h"
 #include "ui_manager.h"
@@ -111,6 +112,59 @@ static void Send_Raw_Line(const char *str)
     {
         s_tx_packets++;
     }
+}
+
+static uint16_t Radio_Crc16(const uint8_t *data, uint32_t len)
+{
+    uint16_t crc = 0xFFFFU;
+    for (uint32_t i = 0U; i < len; i++)
+    {
+        crc ^= (uint16_t)((uint16_t)data[i] << 8);
+        for (uint8_t b = 0U; b < 8U; b++)
+        {
+            crc = ((crc & 0x8000U) != 0U) ? (uint16_t)((crc << 1) ^ 0x1021U) : (uint16_t)(crc << 1);
+        }
+    }
+    return crc;
+}
+
+static int32_t  s_rad_last_seq = -1;
+static uint32_t s_rad_crc_err  = 0U;
+
+static int8_t B64_Val(char c)
+{
+    if (c >= 'A' && c <= 'Z') return (int8_t)(c - 'A');
+    if (c >= 'a' && c <= 'z') return (int8_t)(c - 'a' + 26);
+    if (c >= '0' && c <= '9') return (int8_t)(c - '0' + 52);
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+static uint32_t B64_Decode(const char *src, uint8_t *dst, uint32_t max_out)
+{
+    uint32_t out = 0U;
+    while (src[0] != '\0' && src[1] != '\0' && src[2] != '\0' && src[3] != '\0')
+    {
+        int8_t v0 = B64_Val(src[0]);
+        int8_t v1 = B64_Val(src[1]);
+        int8_t v2 = (src[2] == '=') ? 0 : B64_Val(src[2]);
+        int8_t v3 = (src[3] == '=') ? 0 : B64_Val(src[3]);
+        if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0)
+        {
+            break;
+        }
+        uint32_t tri = ((uint32_t)v0 << 18) | ((uint32_t)v1 << 12) | ((uint32_t)v2 << 6) | (uint32_t)v3;
+        if (out < max_out) dst[out++] = (uint8_t)(tri >> 16);
+        if (src[2] != '=' && out < max_out) dst[out++] = (uint8_t)(tri >> 8);
+        if (src[3] != '=' && out < max_out) dst[out++] = (uint8_t)tri;
+        if (src[2] == '=' || src[3] == '=')
+        {
+            break;
+        }
+        src += 4;
+    }
+    return out;
 }
 
 static uint8_t Hex_Nibble(char c)
@@ -577,6 +631,75 @@ static void Process_Incoming_Line(const char *line)
         return;
     }
 
+    /* Fast path: Internet radio audio chunk with seq + CRC-16 + ACK/NAK retransmit */
+    if (strncmp(line, "ESP32:RAD_B64,", 14) == 0)
+    {
+        s_is_connected = true;
+        s_last_rx_tick = HAL_GetTick();
+        s_rx_packets++;
+        const char *p = line + 14;
+        /* Format: <seq_hex2>,<crc16_hex4>,<b64> */
+        if (strlen(p) > 8U && p[2] == ',' && p[7] == ',')
+        {
+            uint8_t  seq = (uint8_t)((Hex_Nibble(p[0]) << 4) | Hex_Nibble(p[1]));
+            uint16_t crc = (uint16_t)(((uint16_t)Hex_Nibble(p[3]) << 12) | ((uint16_t)Hex_Nibble(p[4]) << 8) |
+                                      ((uint16_t)Hex_Nibble(p[5]) << 4)  | (uint16_t)Hex_Nibble(p[6]));
+            const char *b64 = p + 8;
+            size_t blen = strlen(b64);
+            if (blen >= 4U && (blen & 3U) == 0U)
+            {
+                uint32_t expected = (uint32_t)((blen / 4U) * 3U);
+                if (b64[blen - 1U] == '=') expected--;
+                if (b64[blen - 2U] == '=') expected--;
+                uint32_t out_n = B64_Decode(b64, s_rpc_io_buf, sizeof(s_rpc_io_buf));
+                if (out_n == expected && out_n > 0U && Radio_Crc16(s_rpc_io_buf, out_n) == crc)
+                {
+                    if ((int32_t)seq != s_rad_last_seq)
+                    {
+                        s_rad_last_seq = (int32_t)seq;
+                        AudioPlayer_RadioPush(s_rpc_io_buf, out_n);
+                    }
+                    char ack[24];
+                    snprintf(ack, sizeof(ack), "STM32:RAD_ACK,%02X\n", (unsigned int)seq);
+                    Send_Raw_Line(ack);
+                    return;
+                }
+            }
+        }
+        s_rad_crc_err++;
+        Send_Raw_Line("STM32:RAD_NAK\n");
+        return;
+    }
+    if (strncmp(line, "ESP32:RAD_DATA,", 15) == 0)
+    {
+        s_is_connected = true;
+        s_last_rx_tick = HAL_GetTick();
+        s_rx_packets++;
+        const char *hx = line + 15;
+        uint32_t out_n = 0U;
+        while (hx[0] != '\0' && hx[1] != '\0' && out_n < sizeof(s_rpc_io_buf))
+        {
+            s_rpc_io_buf[out_n++] = (uint8_t)((Hex_Nibble(hx[0]) << 4) | Hex_Nibble(hx[1]));
+            hx += 2;
+        }
+        if (out_n > 0U)
+        {
+            AudioPlayer_RadioPush(s_rpc_io_buf, out_n);
+        }
+        return;
+    }
+    if (strncmp(line, "ESP32:RAD_ST,", 13) == 0)
+    {
+        s_is_connected = true;
+        s_last_rx_tick = HAL_GetTick();
+        s_rx_packets++;
+        const char *p = line + 13;
+        uint8_t st = (uint8_t)atoi(p);
+        const char *c1 = strchr(p, ',');
+        AudioPlayer_RadioSetNetState(st, (c1 != NULL) ? (c1 + 1) : "");
+        return;
+    }
+
     /* 0. Web Dashboard File & App Control RPC */
     if (Handle_File_Rpc(line))
     {
@@ -743,7 +866,7 @@ void ESPCompanion_Init(void)
         /* The companion survives console resets: drop any Game HUD / LED override and screensaver
          * left over from before the reset so its screen matches the freshly booted console */
         s_game_hud_dirty = false;
-        Send_Raw_Line("\nSTM32:GHUD_KEEP,0\nSTM32:GHUD_EXIT\nSTM32:IDLE,0\n");
+        Send_Raw_Line("\nSTM32:GHUD_KEEP,0\nSTM32:GHUD_EXIT\nSTM32:IDLE,0\nSTM32:RAD_STOP\n");
     }
 }
 
@@ -1100,6 +1223,39 @@ bool ESPCompanion_TakePendingAppRun(char *path_out, size_t max_len)
     strncpy(path_out, s_pending_app_run, max_len - 1U);
     path_out[max_len - 1U] = '\0';
     return (path_out[0] != '\0');
+}
+
+bool ESPCompanion_RadioStart(const char *url)
+{
+    if (!s_is_connected || url == NULL || url[0] == '\0')
+    {
+        return false;
+    }
+    s_rad_last_seq = -1;
+    s_rad_crc_err  = 0U;
+    char cmd[320];
+    snprintf(cmd, sizeof(cmd), "\nSTM32:RAD_START,%.290s\n", url);
+    Send_Raw_Line(cmd);
+    return true;
+}
+
+uint32_t ESPCompanion_GetRadioCrcErrors(void)
+{
+    return s_rad_crc_err;
+}
+
+void ESPCompanion_RadioStop(void)
+{
+    Send_Raw_Line("STM32:RAD_STOP\n");
+}
+
+void ESPCompanion_RadioSetFlowPause(bool pause)
+{
+    if (!s_is_connected)
+    {
+        return;
+    }
+    Send_Raw_Line(pause ? "STM32:RAD_FLOW,1\n" : "STM32:RAD_FLOW,0\n");
 }
 
 uint32_t ESPCompanion_GetRxPackets(void)

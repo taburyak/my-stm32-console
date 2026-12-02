@@ -44,6 +44,7 @@ typedef struct
     uint32_t            sample_rate;
     uint32_t            kbps;
     bool                stereo;
+    bool                is_radio;
     const char         *format;
 } AudioPlayer_Status_t;
 
@@ -90,6 +91,25 @@ void AudioPlayer_GameStop(void);
 void AudioPlayer_ReleaseFromGame(void);
 bool AudioPlayer_IsGameAudioPlaying(void);
 bool AudioPlayer_IsGameFilePlaying(void);
+
+/* ---- Internet radio stream (ESP32-C6 -> USART6 -> MM_EXT_RADIO_BUF -> VS1053) ---- */
+typedef enum
+{
+    AUDIO_RADIO_IDLE = 0,
+    AUDIO_RADIO_CONNECTING,
+    AUDIO_RADIO_PLAYING,
+    AUDIO_RADIO_ERROR
+} AudioRadio_NetState_t;
+
+bool                  AudioPlayer_RadioStart(const char *name, const char *url);
+void                  AudioPlayer_RadioStop(void);
+void                  AudioPlayer_RadioPush(const uint8_t *data, uint32_t len);
+void                  AudioPlayer_RadioSetNetState(uint8_t st, const char *info);
+bool                  AudioPlayer_IsRadioActive(void);
+AudioRadio_NetState_t AudioPlayer_GetRadioNetState(void);
+uint32_t              AudioPlayer_GetRadioBufferPct(void);
+const char           *AudioPlayer_GetRadioInfo(void);
+void                  AudioPlayer_GetRadioStats(uint32_t *chunks, uint32_t *drops, uint32_t *underruns);
 
 #ifdef __cplusplus
 }

@@ -163,7 +163,9 @@ static void Build_SpeedTest_Screen(void);
 static void Build_Timer_Screen(void);
 static void Build_Sound_Screen(void);
 static void Build_Music_Screen(void);
+static void Build_Radio_Screen(void);
 static void Music_Update(void);
+static void Radio_Update(void);
 static void Media_Keys_Process(void);
 static void Screensaver_UpdateMusic(void);
 static const char *Home_PageTitle(uint8_t col);
@@ -215,6 +217,11 @@ static lv_obj_t   *s_mus_list       = NULL;
 static lv_obj_t   *s_mus_lbl_play   = NULL;
 static lv_obj_t   *s_mus_lbl_mode   = NULL;
 static lv_obj_t   *s_ss_lbl_music   = NULL;
+static lv_obj_t   *s_rad_lbl_title  = NULL;
+static lv_obj_t   *s_rad_lbl_info   = NULL;
+static lv_obj_t   *s_rad_lbl_time   = NULL;
+static lv_obj_t   *s_rad_bar        = NULL;
+static lv_obj_t   *s_rad_list       = NULL;
 
 /* ==========================================================================
  * EEPROM Settings Load / Save
@@ -810,6 +817,7 @@ void UIManager_Update(void)
 
     Timer_Update();
     Music_Update();
+    Radio_Update();
     if (current_screen == UI_SCREEN_HOME && s_home_active_col == 2U && s_pending_screen < 0 &&
         AudioPlayer_GetTrackSeq() != s_home_media_seq)
     {
@@ -958,6 +966,11 @@ void UIManager_ShowScreen(UI_Screen_t screen)
     s_mus_lbl_play      = NULL;
     s_mus_lbl_mode      = NULL;
     s_ss_lbl_music      = NULL;
+    s_rad_lbl_title     = NULL;
+    s_rad_lbl_info      = NULL;
+    s_rad_lbl_time      = NULL;
+    s_rad_bar           = NULL;
+    s_rad_list          = NULL;
     if (screen == UI_SCREEN_SOUND && previous_screen != UI_SCREEN_SOUND)
     {
         s_sound_return = (previous_screen == UI_SCREEN_HOME) ? UI_SCREEN_HOME : UI_SCREEN_SETTINGS;
@@ -1036,6 +1049,11 @@ void UIManager_ShowScreen(UI_Screen_t screen)
         case UI_SCREEN_MUSIC:
             lv_label_set_text(lbl_screen_title, "Music");
             Build_Music_Screen();
+            break;
+
+        case UI_SCREEN_RADIO:
+            lv_label_set_text(lbl_screen_title, "Internet Radio");
+            Build_Radio_Screen();
             break;
 
         default:
@@ -1404,7 +1422,7 @@ static void Build_Media_Page(lv_obj_t *tile)
     lv_obj_t * m_lbl = lv_obj_get_child(m_btn, 0);
     lv_label_set_recolor(m_lbl, true);
     char title[40];
-    if (st.state != AUDIO_STATE_IDLE)
+    if (st.state != AUDIO_STATE_IDLE && !st.is_radio)
     {
         Ui_Ellipsize(title, sizeof(title), st.title, 14U);
         lv_label_set_text_fmt(m_lbl, "#FF40FF " LV_SYMBOL_AUDIO " Music#\n#FFFFFF %s#\n#90A4AE %s#", title,
@@ -1417,12 +1435,22 @@ static void Build_Media_Page(lv_obj_t *tile)
     }
     s_home_p2_btns[0] = m_btn;
 
-    /* Tile [1]: Internet radio (roadmap audio step 4) */
-    lv_obj_t * r_btn = Create_Desktop_Shortcut(tile, 168, 10, LV_SYMBOL_WIFI, "Radio", 0x455A64U, UI_SCREEN_HOME);
+    /* Tile [1]: Internet radio */
+    lv_obj_t * r_btn = Create_Desktop_Shortcut(tile, 168, 10, LV_SYMBOL_WIFI, "Radio", 0x00FF66U, UI_SCREEN_RADIO);
     lv_obj_t * r_lbl = lv_obj_get_child(r_btn, 0);
     lv_label_set_recolor(r_lbl, true);
-    lv_label_set_text(r_lbl, "#90A4AE " LV_SYMBOL_WIFI " Radio#\n#607D8B Internet#\n#607D8B Coming soon#");
-    Home_MakeTilePlaceholder(r_btn);
+    if (st.is_radio && st.state != AUDIO_STATE_IDLE)
+    {
+        Ui_Ellipsize(title, sizeof(title), st.title, 14U);
+        lv_label_set_text_fmt(r_lbl, "#00FF66 " LV_SYMBOL_WIFI " Radio#\n#FFFFFF %s#\n#90A4AE %s#", title,
+                              (st.state == AUDIO_STATE_PLAYING) ? LV_SYMBOL_PLAY " Live" : LV_SYMBOL_PAUSE " Paused");
+    }
+    else
+    {
+        lv_label_set_text_fmt(r_lbl, "#00FF66 " LV_SYMBOL_WIFI " Radio#\n#FFFFFF Web Streams#\n#90A4AE %s#",
+                              ESPCompanion_IsWifiConnected() ? "Tap to listen" : "Wi-Fi Off");
+    }
+    s_home_p2_btns[1] = r_btn;
 
     /* Tile [2]: Sound settings */
     lv_obj_t * s_btn = Create_Desktop_Shortcut(tile, 16, 102, LV_SYMBOL_VOLUME_MAX, "Sound", 0x00E5FFU, UI_SCREEN_SOUND);
@@ -1430,7 +1458,7 @@ static void Build_Media_Page(lv_obj_t *tile)
     lv_label_set_recolor(s_lbl, true);
     lv_label_set_text_fmt(s_lbl, "#00E5FF " LV_SYMBOL_VOLUME_MAX " Sound#\n#FFFFFF Volume %u%%#\n#90A4AE Sys: %s#",
                           (unsigned int)AudioSvc_GetVolume(), AudioSvc_SysModeName(AudioSvc_GetSysMode()));
-    s_home_p2_btns[1] = s_btn;
+    s_home_p2_btns[2] = s_btn;
 
     /* Tile [3]: reserved (voice recorder / visualizer) */
     lv_obj_t * x_btn = Create_Desktop_Shortcut(tile, 168, 102, LV_SYMBOL_PLUS, "More", 0x455A64U, UI_SCREEN_HOME);
@@ -1439,7 +1467,7 @@ static void Build_Media_Page(lv_obj_t *tile)
     lv_label_set_text(x_lbl, "#90A4AE " LV_SYMBOL_PLUS " More#\n#607D8B Recorder#\n#607D8B Coming soon#");
     Home_MakeTilePlaceholder(x_btn);
 
-    s_home_p2_btns[2] = Home_CreateNavBtn(tile, 92, LV_SYMBOL_LEFT " . . o  Widgets", 0xFF40FFU, 1U);
+    s_home_p2_btns[3] = Home_CreateNavBtn(tile, 92, LV_SYMBOL_LEFT " . . o  Widgets", 0xFF40FFU, 1U);
 }
 
 static void Build_Home_Screen(void)
@@ -4600,6 +4628,416 @@ static void Build_Music_Screen(void)
 
     Music_Refresh(true);
     s_mus_last_tick = HAL_GetTick();
+}
+
+/* ==========================================================================
+ * Internet Radio Screen (stations from SD:/system/radio.cfg, last idx in EEPROM)
+ * ========================================================================== */
+
+#define RADIO_CFG_PATH      "system/radio.cfg"
+#define RADIO_MAX_STATIONS  16U
+#define RADIO_NAME_MAX      32U
+#define RADIO_URL_MAX       160U
+
+typedef struct
+{
+    char name[RADIO_NAME_MAX];
+    char url[RADIO_URL_MAX];
+} Radio_Station_t;
+
+typedef enum
+{
+    RAD_ACT_PREV = 1,
+    RAD_ACT_PLAY,
+    RAD_ACT_NEXT,
+    RAD_ACT_STOP,
+    RAD_ACT_RELOAD,
+    RAD_ACT_BACK
+} Radio_Action_t;
+
+static const Radio_Station_t s_radio_defaults[] = {
+    { "Radio ROKS",           "http://online.radioroks.ua/RadioROKS"           },
+    { "Radio ROKS Hard",      "http://online.radioroks.ua/RadioROKS_HardnHeavy"},
+    { "Radio ROKS New Rock",  "http://online.radioroks.ua/RadioROKS_NewRock"   },
+    { "Hit FM Ukraine",       "http://online.hitfm.ua/HitFM"                   },
+    { "Kiss FM Ukraine",      "http://online.kissfm.ua/KissFM"                 },
+    { "Kiss FM Deep",         "http://online.kissfm.ua/KissFM_Deep"            },
+    { "Radio Bayraktar",      "http://online.radiobayraktar.ua/RadioBayraktar" },
+    { "SomaFM Groove Salad",  "http://ice1.somafm.com/groovesalad-128-mp3"     },
+    { "SomaFM Defcon",        "http://ice1.somafm.com/defcon-128-mp3"          },
+    { "SomaFM Space Station", "http://ice1.somafm.com/spacestation-128-mp3"    },
+    { "SomaFM Drone Zone",    "http://ice1.somafm.com/dronezone-128-mp3"       },
+    { "SomaFM Vaporwaves",    "http://ice1.somafm.com/vaporwaves-128-mp3"      },
+};
+
+CCMRAM_BUF static Radio_Station_t s_radio_list[RADIO_MAX_STATIONS];
+static uint8_t  s_radio_count     = 0U;
+static uint8_t  s_radio_sel       = 0U;
+static bool     s_radio_loaded    = false;
+static uint32_t s_rad_last_tick   = 0U;
+
+static void Radio_TrimSpaces(char *s)
+{
+    size_t len = strlen(s);
+    while (len > 0U && (s[len - 1U] == ' ' || s[len - 1U] == '\t' || s[len - 1U] == '\r' || s[len - 1U] == '\n'))
+    {
+        s[--len] = '\0';
+    }
+    char *p = s;
+    while (*p == ' ' || *p == '\t')
+    {
+        p++;
+    }
+    if (p != s)
+    {
+        memmove(s, p, strlen(p) + 1U);
+    }
+}
+
+static void Radio_WriteDefaultConfig(void)
+{
+    if (!SDCard_IsMounted())
+    {
+        return;
+    }
+    (void)f_mkdir("system");
+    if (f_open(&s_ui_fil, RADIO_CFG_PATH, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK)
+    {
+        return;
+    }
+    static const char hdr[] = "# Internet Radio stations: Name | http://stream-url\r\n";
+    UINT bw = 0U;
+    (void)f_write(&s_ui_fil, hdr, (UINT)(sizeof(hdr) - 1U), &bw);
+    char line[220];
+    for (uint32_t i = 0U; i < sizeof(s_radio_defaults) / sizeof(s_radio_defaults[0]); i++)
+    {
+        int n = snprintf(line, sizeof(line), "%s | %s\r\n", s_radio_defaults[i].name, s_radio_defaults[i].url);
+        if (n > 0)
+        {
+            (void)f_write(&s_ui_fil, line, (UINT)n, &bw);
+        }
+    }
+    (void)f_close(&s_ui_fil);
+}
+
+static void Radio_LoadStations(bool force_reload)
+{
+    if (s_radio_loaded && !force_reload)
+    {
+        return;
+    }
+    s_radio_count = 0U;
+
+    if (SDCard_IsMounted())
+    {
+        if (f_stat(RADIO_CFG_PATH, &s_ui_fno) != FR_OK)
+        {
+            Radio_WriteDefaultConfig();
+        }
+        if (f_open(&s_ui_fil, RADIO_CFG_PATH, FA_READ) == FR_OK)
+        {
+            char line[220];
+            while (s_radio_count < RADIO_MAX_STATIONS && f_gets(line, (int)sizeof(line), &s_ui_fil) != NULL)
+            {
+                Radio_TrimSpaces(line);
+                if (line[0] == '\0' || line[0] == '#')
+                {
+                    continue;
+                }
+                char *sep = strchr(line, '|');
+                if (sep == NULL)
+                {
+                    continue;
+                }
+                *sep = '\0';
+                char *name = line;
+                char *url  = sep + 1;
+                Radio_TrimSpaces(name);
+                Radio_TrimSpaces(url);
+                if (name[0] != '\0' && strncmp(url, "http://", 7) == 0)
+                {
+                    snprintf(s_radio_list[s_radio_count].name, RADIO_NAME_MAX, "%.31s", name);
+                    snprintf(s_radio_list[s_radio_count].url, RADIO_URL_MAX, "%.159s", url);
+                    s_radio_count++;
+                }
+            }
+            (void)f_close(&s_ui_fil);
+        }
+    }
+
+    if (s_radio_count == 0U)
+    {
+        uint32_t def_n = sizeof(s_radio_defaults) / sizeof(s_radio_defaults[0]);
+        if (def_n > RADIO_MAX_STATIONS) def_n = RADIO_MAX_STATIONS;
+        for (uint32_t i = 0U; i < def_n; i++)
+        {
+            s_radio_list[i] = s_radio_defaults[i];
+        }
+        s_radio_count = (uint8_t)def_n;
+    }
+
+    uint8_t saved = AudioSvc_GetRadioIdx();
+    s_radio_sel   = (saved < s_radio_count) ? saved : 0U;
+    s_radio_loaded = true;
+}
+
+static void Radio_PlaySelected(uint8_t idx)
+{
+    if (idx >= s_radio_count)
+    {
+        return;
+    }
+    s_radio_sel = idx;
+    AudioSvc_SetRadioIdx(idx);
+    if (!AudioPlayer_RadioStart(s_radio_list[idx].name, s_radio_list[idx].url))
+    {
+        Beeper_ErrorAlert();
+    }
+}
+
+static void radio_key_cb(lv_event_t * e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_KEY && lv_event_get_key(e) == LV_KEY_ESC)
+    {
+        Beeper_Click();
+        s_home_active_col = 2U;
+        s_pending_screen  = (int8_t)UI_SCREEN_HOME;
+    }
+}
+
+static void radio_list_cb(lv_event_t * e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED)
+    {
+        uint8_t idx = (uint8_t)(uintptr_t)lv_event_get_user_data(e);
+        Beeper_Click();
+        Radio_PlaySelected(idx);
+    }
+}
+
+static void radio_btn_cb(lv_event_t * e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_CLICKED)
+    {
+        return;
+    }
+    Radio_Action_t act = (Radio_Action_t)(uintptr_t)lv_event_get_user_data(e);
+    switch (act)
+    {
+        case RAD_ACT_PREV:
+            if (s_radio_count > 0U)
+            {
+                Radio_PlaySelected((s_radio_sel == 0U) ? (uint8_t)(s_radio_count - 1U) : (uint8_t)(s_radio_sel - 1U));
+            }
+            break;
+        case RAD_ACT_NEXT:
+            if (s_radio_count > 0U)
+            {
+                Radio_PlaySelected((uint8_t)((s_radio_sel + 1U) % s_radio_count));
+            }
+            break;
+        case RAD_ACT_PLAY:
+            Radio_PlaySelected(s_radio_sel);
+            break;
+        case RAD_ACT_STOP:
+            AudioPlayer_RadioStop();
+            break;
+        case RAD_ACT_RELOAD:
+            Beeper_Click();
+            Radio_LoadStations(true);
+            s_pending_screen = (int8_t)UI_SCREEN_RADIO;
+            break;
+        case RAD_ACT_BACK:
+            Beeper_Click();
+            s_home_active_col = 2U;
+            s_pending_screen  = (int8_t)UI_SCREEN_HOME;
+            break;
+        default:
+            break;
+    }
+}
+
+static lv_obj_t *Radio_CreateBtn(int16_t x, int16_t y, int16_t w, int16_t h, const char *txt, Radio_Action_t act,
+                                 uint32_t bg)
+{
+    lv_obj_t *btn = lv_btn_create(workspace_cont);
+    lv_obj_set_size(btn, w, h);
+    lv_obj_set_pos(btn, x, y);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(bg), 0);
+    lv_obj_t *lbl = lv_label_create(btn);
+    lv_label_set_text(lbl, txt);
+    lv_obj_center(lbl);
+    lv_obj_add_event_cb(btn, radio_btn_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)act);
+    lv_obj_add_event_cb(btn, radio_key_cb, LV_EVENT_KEY, NULL);
+    return btn;
+}
+
+static void Radio_Refresh(void)
+{
+    if (s_rad_lbl_title == NULL)
+    {
+        return;
+    }
+    CCMRAM_BUF static AudioPlayer_Status_t st;
+    AudioPlayer_GetStatus(&st);
+
+    if (s_rad_list != NULL)
+    {
+        uint32_t cnt = lv_obj_get_child_cnt(s_rad_list);
+        for (uint32_t i = 0U; i < cnt; i++)
+        {
+            lv_obj_t *b = lv_obj_get_child(s_rad_list, (int32_t)i);
+            if (i == s_radio_sel)
+            {
+                lv_obj_add_state(b, LV_STATE_CHECKED);
+            }
+            else
+            {
+                lv_obj_clear_state(b, LV_STATE_CHECKED);
+            }
+        }
+    }
+
+    if (st.is_radio && st.state != AUDIO_STATE_IDLE)
+    {
+        uint32_t pct = AudioPlayer_GetRadioBufferPct();
+        lv_label_set_text(s_rad_lbl_title, st.title);
+        if (st.kbps > 0U)
+        {
+            lv_label_set_text_fmt(s_rad_lbl_info, "%s %lu kbps  %lu Hz %s", st.format, (unsigned long)st.kbps,
+                                  (unsigned long)st.sample_rate, st.stereo ? "stereo" : "mono");
+        }
+        else
+        {
+            lv_label_set_text(s_rad_lbl_info, AudioPlayer_GetRadioInfo());
+        }
+        lv_bar_set_value(s_rad_bar, (int32_t)((pct > 100U) ? 100U : pct), LV_ANIM_OFF);
+        lv_label_set_text_fmt(s_rad_lbl_time, "%02lu:%02lu  %lu%%", (unsigned long)(st.decode_sec / 60U),
+                              (unsigned long)(st.decode_sec % 60U), (unsigned long)pct);
+    }
+    else
+    {
+        const char *name = (s_radio_sel < s_radio_count) ? s_radio_list[s_radio_sel].name : "No stations";
+        lv_label_set_text(s_rad_lbl_title, name);
+        if (!VS1053_IsPresent())
+        {
+            lv_label_set_text(s_rad_lbl_info, "VS1053 not detected");
+        }
+        else if (!ESPCompanion_IsWifiConnected())
+        {
+            lv_label_set_text(s_rad_lbl_info, "Wi-Fi offline (check ESP32)");
+        }
+        else if (AudioPlayer_GetRadioNetState() == AUDIO_RADIO_ERROR)
+        {
+            lv_label_set_text(s_rad_lbl_info, AudioPlayer_GetRadioInfo());
+        }
+        else
+        {
+            lv_label_set_text(s_rad_lbl_info, "Stopped - tap a station or Play");
+        }
+        lv_bar_set_value(s_rad_bar, 0, LV_ANIM_OFF);
+        lv_label_set_text(s_rad_lbl_time, "IDLE");
+    }
+}
+
+static void Radio_Update(void)
+{
+    if (current_screen != UI_SCREEN_RADIO || s_rad_lbl_title == NULL || (HAL_GetTick() - s_rad_last_tick) < 500U)
+    {
+        return;
+    }
+    s_rad_last_tick = HAL_GetTick();
+    Radio_Refresh();
+}
+
+static void Build_Radio_Screen(void)
+{
+    uint32_t accent = s_themes[s_theme_id % THEME_COUNT].title_col;
+    Radio_LoadStations(false);
+
+    lv_obj_t *back   = Radio_CreateBtn(6,   4, 60, 26, LV_SYMBOL_LEFT " Back", RAD_ACT_BACK, 0x37474F);
+    lv_obj_t *reload = Radio_CreateBtn(254, 4, 60, 26, LV_SYMBOL_REFRESH, RAD_ACT_RELOAD, 0x0277BD);
+
+    lv_obj_t *lbl_cfg = lv_label_create(workspace_cont);
+    lv_obj_set_style_text_color(lbl_cfg, lv_color_hex(0x90A4AE), 0);
+    lv_obj_set_pos(lbl_cfg, 72, 9);
+    lv_obj_set_width(lbl_cfg, 178);
+    lv_label_set_long_mode(lbl_cfg, LV_LABEL_LONG_DOT);
+    lv_label_set_text(lbl_cfg, LV_SYMBOL_WIFI " /system/radio.cfg");
+
+    /* Now-playing card */
+    lv_obj_t *card = lv_obj_create(workspace_cont);
+    lv_obj_set_size(card, 308, 62);
+    lv_obj_set_pos(card, 6, 34);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x101826), 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(accent), 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_pad_all(card, 4, 0);
+
+    s_rad_lbl_title = lv_label_create(card);
+    lv_obj_set_style_text_color(s_rad_lbl_title, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_width(s_rad_lbl_title, 296);
+    lv_obj_set_pos(s_rad_lbl_title, 0, 0);
+    lv_label_set_long_mode(s_rad_lbl_title, LV_LABEL_LONG_SCROLL_CIRCULAR);
+
+    s_rad_lbl_info = lv_label_create(card);
+    lv_obj_set_style_text_color(s_rad_lbl_info, lv_color_hex(0x90A4AE), 0);
+    lv_obj_set_width(s_rad_lbl_info, 296);
+    lv_obj_set_pos(s_rad_lbl_info, 0, 18);
+    lv_label_set_long_mode(s_rad_lbl_info, LV_LABEL_LONG_DOT);
+
+    s_rad_bar = lv_bar_create(card);
+    lv_obj_set_size(s_rad_bar, 180, 8);
+    lv_obj_set_pos(s_rad_bar, 0, 42);
+    lv_bar_set_range(s_rad_bar, 0, 100);
+    lv_obj_set_style_bg_color(s_rad_bar, lv_color_hex(0x00FF66), LV_PART_INDICATOR);
+
+    s_rad_lbl_time = lv_label_create(card);
+    lv_obj_set_style_text_color(s_rad_lbl_time, lv_color_hex(0x00FF66), 0);
+    lv_obj_set_width(s_rad_lbl_time, 112);
+    lv_obj_set_style_text_align(s_rad_lbl_time, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_pos(s_rad_lbl_time, 184, 37);
+
+    /* Station list */
+    s_rad_list = lv_list_create(workspace_cont);
+    lv_obj_set_size(s_rad_list, 308, 78);
+    lv_obj_set_pos(s_rad_list, 6, 100);
+    lv_obj_set_style_pad_all(s_rad_list, 2, 0);
+    for (uint8_t i = 0U; i < s_radio_count; i++)
+    {
+        lv_obj_t *b = lv_list_add_btn(s_rad_list, LV_SYMBOL_WIFI, s_radio_list[i].name);
+        lv_obj_set_style_pad_ver(b, 4, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x00695C), LV_STATE_CHECKED);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(b, radio_list_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+        lv_obj_add_event_cb(b, radio_key_cb, LV_EVENT_KEY, NULL);
+    }
+
+    /* Controls */
+    lv_obj_t *prev = Radio_CreateBtn(6,   182, 72, 30, LV_SYMBOL_PREV, RAD_ACT_PREV, 0x455A64);
+    lv_obj_t *play = Radio_CreateBtn(84,  182, 72, 30, LV_SYMBOL_PLAY, RAD_ACT_PLAY, 0x00A859);
+    lv_obj_t *next = Radio_CreateBtn(162, 182, 72, 30, LV_SYMBOL_NEXT, RAD_ACT_NEXT, 0x455A64);
+    lv_obj_t *stop = Radio_CreateBtn(240, 182, 74, 30, LV_SYMBOL_STOP, RAD_ACT_STOP, 0x8E2424);
+
+    lv_group_t *grp = lv_group_get_default();
+    if (grp != NULL)
+    {
+        lv_group_add_obj(grp, prev);
+        lv_group_add_obj(grp, play);
+        lv_group_add_obj(grp, next);
+        lv_group_add_obj(grp, stop);
+        for (uint8_t i = 0U; i < s_radio_count; i++)
+        {
+            lv_group_add_obj(grp, lv_obj_get_child(s_rad_list, (int32_t)i));
+        }
+        lv_group_add_obj(grp, reload);
+        lv_group_add_obj(grp, back);
+        lv_group_focus_obj(play);
+    }
+
+    Radio_Refresh();
+    s_rad_last_tick = HAL_GetTick();
 }
 
 static lv_obj_t* Create_Setting_Btn(lv_obj_t *parent, int16_t x, int16_t y, int16_t w, int16_t h,

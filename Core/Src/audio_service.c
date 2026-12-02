@@ -22,7 +22,7 @@ typedef struct
     uint8_t treble_biased; /* treble + 8 */
     uint8_t sys_mode;
     uint8_t play_mode;     /* AudioPlayer_Mode_t */
-    uint8_t reserved;
+    uint8_t radio_idx;     /* last selected internet radio station */
     uint8_t check;
 } AudioSvc_Config_t;
 
@@ -179,4 +179,18 @@ void AudioSvc_CyclePlayMode(void)
     s_cfg.play_mode = (uint8_t)((s_cfg.play_mode + 1U) % (uint8_t)AUDIO_MODE_COUNT);
     AudioPlayer_SetMode((AudioPlayer_Mode_t)s_cfg.play_mode);
     AudioSvc_Save();
+}
+
+uint8_t AudioSvc_GetRadioIdx(void)
+{
+    return s_cfg.radio_idx;
+}
+
+void AudioSvc_SetRadioIdx(uint8_t idx)
+{
+    if (s_cfg.radio_idx != idx)
+    {
+        s_cfg.radio_idx = idx;
+        AudioSvc_Save();
+    }
 }

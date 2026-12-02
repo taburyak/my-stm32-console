@@ -39,9 +39,13 @@
 #define MM_EXT_LVGL_MEM_BASE         0x68040000UL
 #define MM_EXT_LVGL_MEM_SIZE         (128UL * 1024UL)
 
-/* OS heap (FreeRTOS heap_5, region 2): 0x68060000..0x6807FFFF (128 KB) */
+/* OS heap (FreeRTOS heap_5, region 2): 0x68060000..0x68073FFF (80 KB) */
 #define MM_EXT_OS_HEAP_BASE          0x68060000UL
-#define MM_EXT_OS_HEAP_SIZE          (128UL * 1024UL)
+#define MM_EXT_OS_HEAP_SIZE          (80UL * 1024UL)
+
+/* Internet radio stream ring buffer: 0x68074000..0x6807FFFF (48 KB = 3 s @ 128 kbps) */
+#define MM_EXT_RADIO_BUF             0x68074000UL
+#define MM_EXT_RADIO_BUF_SIZE        (48UL * 1024UL)
 
 /* App data sandbox (.ext_bss): 0x68080000..0x680FFFFF */
 #define MM_EXT_APP_BASE              0x68080000UL
@@ -57,7 +61,8 @@ _Static_assert(MM_EXT_AUDIO_BUF >= MM_EXT_BMP_LINE_BUF + MM_EXT_BMP_LINE_BUF_SIZ
 _Static_assert(MM_EXT_IMAGE_BUF >= MM_EXT_AUDIO_BUF + MM_EXT_AUDIO_BUF_SIZE, "Ext overlap: audio / image");
 _Static_assert(MM_EXT_LVGL_MEM_BASE >= MM_EXT_IMAGE_BUF + MM_EXT_IMAGE_BUF_SIZE, "Ext overlap: image / LVGL pool");
 _Static_assert(MM_EXT_OS_HEAP_BASE >= MM_EXT_LVGL_MEM_BASE + MM_EXT_LVGL_MEM_SIZE, "Ext overlap: LVGL pool / OS heap");
-_Static_assert(MM_EXT_APP_BASE >= MM_EXT_OS_HEAP_BASE + MM_EXT_OS_HEAP_SIZE, "Ext overlap: OS heap / app");
+_Static_assert(MM_EXT_RADIO_BUF >= MM_EXT_OS_HEAP_BASE + MM_EXT_OS_HEAP_SIZE, "Ext overlap: OS heap / radio");
+_Static_assert(MM_EXT_APP_BASE >= MM_EXT_RADIO_BUF + MM_EXT_RADIO_BUF_SIZE, "Ext overlap: radio / app");
 _Static_assert(MM_EXT_APP_BASE + MM_EXT_APP_SIZE <= MM_EXT_BASE + MM_EXT_SIZE, "Ext app region exceeds SRAM");
 
 #endif /* MEMORY_MAP_H */

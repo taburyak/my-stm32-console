@@ -1142,8 +1142,9 @@ static void cmd_ui(const char *arg)
     static const struct { const char *name; UI_Screen_t screen; uint8_t page; } s_ui_map[] = {
         { "home", UI_SCREEN_HOME, 0U },       { "widgets", UI_SCREEN_HOME, 1U },
         { "media", UI_SCREEN_HOME, 2U },      { "music", UI_SCREEN_MUSIC, 0U },
-        { "sound", UI_SCREEN_SOUND, 0U },     { "settings", UI_SCREEN_SETTINGS, 0U },
-        { "files", UI_SCREEN_FILES, 0U },     { "games", UI_SCREEN_GAMES, 0U },
+        { "radio", UI_SCREEN_RADIO, 0U },     { "sound", UI_SCREEN_SOUND, 0U },
+        { "settings", UI_SCREEN_SETTINGS, 0U }, { "files", UI_SCREEN_FILES, 0U },
+        { "games", UI_SCREEN_GAMES, 0U },
     };
     const char *name = skip_ws(arg);
     for (uint32_t i = 0U; i < sizeof(s_ui_map) / sizeof(s_ui_map[0]); i++)
@@ -1160,7 +1161,7 @@ static void cmd_ui(const char *arg)
             return;
         }
     }
-    cli_puts("Usage: ui <home|widgets|media|music|sound|settings|files|games>\r\n");
+    cli_puts("Usage: ui <home|widgets|media|music|radio|sound|settings|files|games>\r\n");
 }
 
 static void cmd_snd(const char *arg)
@@ -1209,6 +1210,31 @@ static void cmd_snd(const char *arg)
         if (!AudioPlayer_Play(path))
         {
             printf("ERR: cannot play '/%s' (file missing, SD not mounted or VS1053 absent)\r\n", path);
+        }
+    }
+    else if (str_eq_ci(word, "radio"))
+    {
+        if (*val == '\0' || str_eq_ci(val, "status"))
+        {
+            uint32_t chunks = 0U, drops = 0U, underruns = 0U;
+            AudioPlayer_GetRadioStats(&chunks, &drops, &underruns);
+            printf("Radio: %s  buf=%lu%%  chunks=%lu drops=%lu underruns=%lu crc_err=%lu  info='%s'\r\n",
+                   AudioPlayer_IsRadioActive() ? "active" : "idle",
+                   (unsigned long)AudioPlayer_GetRadioBufferPct(),
+                   (unsigned long)chunks, (unsigned long)drops, (unsigned long)underruns,
+                   (unsigned long)ESPCompanion_GetRadioCrcErrors(),
+                   AudioPlayer_GetRadioInfo());
+        }
+        else if (str_eq_ci(val, "stop"))
+        {
+            AudioPlayer_RadioStop();
+        }
+        else
+        {
+            if (!AudioPlayer_RadioStart("CLI Radio", val))
+            {
+                cli_puts("ERR: cannot start radio (Wi-Fi offline or VS1053 absent)\r\n");
+            }
         }
     }
     else if (str_eq_ci(word, "stop"))

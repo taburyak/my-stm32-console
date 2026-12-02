@@ -1415,13 +1415,17 @@ void StartDefaultTask(void *argument)
         LVGL_Port_HandleFlushConfirmation();
         lv_timer_handler();
 
+        if (AudioPlayer_IsRadioActive())
+        {
+          ESPCompanion_Poll();
+        }
+
         /* 5. Refresh Watchdog */
 
     HAL_IWDG_Refresh(&hiwdg);
 
-    /* 6. Pause 15ms (~66 FPS frame pacing) */
-
-    osDelay(15);
+    /* 6. Pause 15ms (~66 FPS), or 5ms while streaming Internet Radio to keep UART6 DMA drained */
+    osDelay(AudioPlayer_IsRadioActive() ? 5U : 15U);
   }
 
   /* USER CODE END 5 */

@@ -1,5 +1,6 @@
 #include "audio_player.h"
 #include "app_services.h"
+#include "esp_companion.h"
 #include "beeper.h"
 #include "vs1053.h"
 #include "ccmram.h"
@@ -20,6 +21,9 @@
 #define AUDIO_RETRY_DELAY_MS    20U
 #define AUDIO_PREV_RESTART_SEC  3U    /* "Prev" after this many seconds restarts the current track */
 #define AUDIO_NAME_MAX          96U
+#define RADIO_PREBUF_BYTES      16384U
+#define RADIO_FLOW_HIGH_BYTES   (40U * 1024U)
+#define RADIO_FLOW_LOW_BYTES    (28U * 1024U)
 
 typedef enum
 {
@@ -29,6 +33,8 @@ typedef enum
     AP_CMD_PAUSE,
     AP_CMD_NEXT,
     AP_CMD_PREV,
+    AP_CMD_RADIO_START,
+    AP_CMD_RADIO_STOP,
     AP_CMD_GAME_MIDI,
     AP_CMD_GAME_FILE,
     AP_CMD_GAME_STOP,
@@ -76,8 +82,28 @@ static volatile bool     s_game_file_mode = false;
 static volatile bool     s_game_file_loop = false;
 static volatile bool     s_cmd_result     = false;
 static bool              s_paused_by_game = false;
+static bool              s_paused_radio   = false;
 static uint32_t          s_resume_pos     = 0U;
 static char              s_resume_path[AUDIO_PLAYER_PATH_MAX];
+static char              s_resume_rad_name[AUDIO_PLAYER_TITLE_MAX];
+static char              s_resume_rad_url[292];
+
+/* Internet radio ring buffer in external SRAM */
+static uint8_t *const          s_rad_buf       = (uint8_t *)MM_EXT_RADIO_BUF;
+static volatile uint32_t       s_rad_head      = 0U;
+static volatile uint32_t       s_rad_tail      = 0U;
+static volatile uint32_t       s_rad_rx_chunks = 0U;
+static volatile uint32_t       s_rad_drops     = 0U;
+static volatile uint32_t       s_rad_underruns = 0U;
+static volatile bool           s_radio_mode    = false;
+static volatile bool           s_rad_prebuf    = false;
+static volatile bool           s_rad_flow_hold = false;
+static volatile AudioRadio_NetState_t s_rad_net = AUDIO_RADIO_IDLE;
+static char                    s_rad_name[AUDIO_PLAYER_TITLE_MAX];
+static char                    s_rad_url[292];
+static char                    s_rad_info[64];
+static char                    s_req_rad_name[AUDIO_PLAYER_TITLE_MAX];
+static char                    s_req_rad_url[292];
 
 CCMRAM_BUF static Beeper_Note_t s_seq_notes[BEEPER_SEQ_MAX_NOTES];
 static uint8_t           s_seq_len        = 0U;
@@ -111,7 +137,17 @@ static void ap_post(ap_cmd_t cmd, const char *path)
 
 static void ap_close(bool cancel)
 {
-    (void)f_close(s_file);
+    if (s_radio_mode)
+    {
+        s_radio_mode    = false;
+        s_rad_flow_hold = false;
+        s_rad_net       = AUDIO_RADIO_IDLE;
+        ESPCompanion_RadioStop();
+    }
+    else
+    {
+        (void)f_close(s_file);
+    }
     (void)VS1053_EndPlayback(cancel);
     s_state = AUDIO_STATE_IDLE;
     s_track_seq++;
@@ -453,11 +489,58 @@ static void ap_seq_step(void)
     s_seq_next_tick = HAL_GetTick() + ((n.duration_ms > 0U) ? n.duration_ms : 10U);
 }
 
+static uint32_t ap_rad_used(void)
+{
+    uint32_t h = s_rad_head;
+    uint32_t t = s_rad_tail;
+    return (h >= t) ? (h - t) : (MM_EXT_RADIO_BUF_SIZE - t + h);
+}
+
+static void ap_radio_open(const char *name, const char *url)
+{
+    snprintf(s_rad_name, sizeof(s_rad_name), "%s", (name != NULL && name[0] != '\0') ? name : "Radio");
+    snprintf(s_rad_url, sizeof(s_rad_url), "%s", url);
+    snprintf(s_rad_info, sizeof(s_rad_info), "Connecting...");
+    s_cur_path[0]   = '\0';
+    s_title[0]      = '\0';
+    s_artist[0]     = '\0';
+    s_file_size     = 0U;
+    s_bytes_sent    = 0U;
+    s_rad_head      = 0U;
+    s_rad_tail      = 0U;
+    s_rad_rx_chunks = 0U;
+    s_rad_drops     = 0U;
+    s_rad_underruns = 0U;
+    s_rad_prebuf    = true;
+    s_rad_flow_hold = false;
+    s_rad_net       = AUDIO_RADIO_CONNECTING;
+    s_radio_mode    = true;
+
+    VS1053_WriteReg(VS1053_SCI_DECODE_TIME, 0U);
+    VS1053_WriteReg(VS1053_SCI_DECODE_TIME, 0U);
+    s_state = AUDIO_STATE_PLAYING;
+    s_track_seq++;
+
+    if (!ESPCompanion_RadioStart(s_rad_url))
+    {
+        s_rad_net = AUDIO_RADIO_ERROR;
+        snprintf(s_rad_info, sizeof(s_rad_info), "ESP32 offline");
+        s_state = AUDIO_STATE_IDLE;
+        s_radio_mode = false;
+    }
+}
+
 static void ap_suspend_for_game(void)
 {
     if (s_state != AUDIO_STATE_IDLE && !s_game_file_mode)
     {
-        if (s_state == AUDIO_STATE_PLAYING && s_cur_path[0] != '\0')
+        if (s_radio_mode)
+        {
+            snprintf(s_resume_rad_name, sizeof(s_resume_rad_name), "%s", s_rad_name);
+            snprintf(s_resume_rad_url, sizeof(s_resume_rad_url), "%s", s_rad_url);
+            s_paused_radio = true;
+        }
+        else if (s_state == AUDIO_STATE_PLAYING && s_cur_path[0] != '\0')
         {
             snprintf(s_resume_path, sizeof(s_resume_path), "%s", s_cur_path);
             s_resume_pos     = s_bytes_sent;
@@ -517,6 +600,21 @@ static void ap_handle_cmd(void)
             break;
 
         case AP_CMD_PAUSE:
+            if (s_radio_mode)
+            {
+                if (s_state == AUDIO_STATE_PLAYING)
+                {
+                    s_state = AUDIO_STATE_PAUSED;
+                    ESPCompanion_RadioSetFlowPause(true);
+                }
+                else if (s_state == AUDIO_STATE_PAUSED)
+                {
+                    s_state = AUDIO_STATE_PLAYING;
+                    ESPCompanion_RadioSetFlowPause(s_rad_flow_hold);
+                }
+                s_track_seq++;
+                break;
+            }
             if (s_state == AUDIO_STATE_PLAYING)
             {
                 s_state = AUDIO_STATE_PAUSED;
@@ -604,6 +702,25 @@ static void ap_handle_cmd(void)
             break;
         }
 
+        case AP_CMD_RADIO_START:
+            if (s_state != AUDIO_STATE_IDLE)
+            {
+                ap_close(true);
+            }
+            if (VS1053_IsMidiMode())
+            {
+                VS1053_ExitMidiMode();
+            }
+            ap_radio_open(s_req_rad_name, s_req_rad_url);
+            break;
+
+        case AP_CMD_RADIO_STOP:
+            if (s_radio_mode || s_state != AUDIO_STATE_IDLE)
+            {
+                ap_close(true);
+            }
+            break;
+
         case AP_CMD_GAME_MIDI:
             s_cmd_result = ap_ensure_game_midi();
             if (s_ack_sem != NULL) (void)osSemaphoreRelease(s_ack_sem);
@@ -656,7 +773,12 @@ static void ap_handle_cmd(void)
             }
             s_game_file_mode = false;
             s_game_active    = false;
-            if (s_paused_by_game)
+            if (s_paused_radio)
+            {
+                s_paused_radio = false;
+                ap_radio_open(s_resume_rad_name, s_resume_rad_url);
+            }
+            else if (s_paused_by_game)
             {
                 s_paused_by_game = false;
                 ap_open(s_resume_path);
@@ -713,9 +835,56 @@ static FRESULT ap_read_retry(UINT *br)
     return fr;
 }
 
+static bool ap_feed_radio(void)
+{
+    uint32_t used = ap_rad_used();
+    if (s_rad_prebuf)
+    {
+        if (used < RADIO_PREBUF_BYTES)
+        {
+            return false;
+        }
+        s_rad_prebuf = false;
+    }
+    if (used == 0U)
+    {
+        s_rad_underruns++;
+        s_rad_prebuf = true;
+        if (s_rad_flow_hold)
+        {
+            s_rad_flow_hold = false;
+            ESPCompanion_RadioSetFlowPause(false);
+        }
+        return false;
+    }
+
+    uint32_t t     = s_rad_tail;
+    uint32_t chunk = MM_EXT_RADIO_BUF_SIZE - t;
+    if (chunk > used) chunk = used;
+    if (chunk > 512U) chunk = 512U;
+
+    uint32_t n = VS1053_SdiFeed(&s_rad_buf[t], chunk);
+    if (n > 0U)
+    {
+        s_rad_tail    = (t + n) % MM_EXT_RADIO_BUF_SIZE;
+        s_bytes_sent += n;
+        if (s_rad_flow_hold && ap_rad_used() <= RADIO_FLOW_LOW_BYTES)
+        {
+            s_rad_flow_hold = false;
+            ESPCompanion_RadioSetFlowPause(false);
+        }
+        return true;
+    }
+    return false;
+}
+
 /* @return true while the decoder keeps accepting data, false when its FIFO is full or the track ended */
 static bool ap_feed(void)
 {
+    if (s_radio_mode)
+    {
+        return ap_feed_radio();
+    }
     if (s_buf_pos >= s_buf_len)
     {
         UINT    br = 0U;
@@ -1194,24 +1363,33 @@ void AudioPlayer_GetStatus(AudioPlayer_Status_t *st)
     st->track_seq  = s_track_seq;
     st->file_size  = s_file_size;
     st->bytes_sent = s_bytes_sent;
+    st->is_radio   = s_radio_mode;
     st->format     = "-";
     snprintf(st->path, sizeof(st->path), "%s", s_cur_path);
 
-    /* Title: ID3 TIT2, or the file name without extension (also when the UI font lacks the tag's glyphs) */
-    const char *base = ap_basename(s_cur_path);
-    if (s_title[0] != '\0' && (ap_is_ascii(s_title) || !ap_is_ascii(base)))
+    if (s_radio_mode)
     {
-        snprintf(st->title, sizeof(st->title), "%s", s_title);
-        if (ap_is_ascii(s_artist) || !ap_is_ascii(base))
-        {
-            snprintf(st->artist, sizeof(st->artist), "%s", s_artist);
-        }
+        snprintf(st->title, sizeof(st->title), "%s", s_rad_name);
+        snprintf(st->artist, sizeof(st->artist), "%s", s_rad_info);
     }
     else
     {
-        snprintf(st->title, sizeof(st->title), "%s", base);
-        char *dot = strrchr(st->title, '.');
-        if (dot != NULL) *dot = '\0';
+        /* Title: ID3 TIT2, or the file name without extension (also when the UI font lacks the tag's glyphs) */
+        const char *base = ap_basename(s_cur_path);
+        if (s_title[0] != '\0' && (ap_is_ascii(s_title) || !ap_is_ascii(base)))
+        {
+            snprintf(st->title, sizeof(st->title), "%s", s_title);
+            if (ap_is_ascii(s_artist) || !ap_is_ascii(base))
+            {
+                snprintf(st->artist, sizeof(st->artist), "%s", s_artist);
+            }
+        }
+        else
+        {
+            snprintf(st->title, sizeof(st->title), "%s", base);
+            char *dot = strrchr(st->title, '.');
+            if (dot != NULL) *dot = '\0';
+        }
     }
 
     if (st->state == AUDIO_STATE_IDLE || !VS1053_IsPresent())
@@ -1226,4 +1404,110 @@ void AudioPlayer_GetStatus(AudioPlayer_Status_t *st)
     st->kbps        = (brate * 8U) / 1000U;
     st->duration_sec = (brate > 0U) ? (s_file_size / brate) : 0U;
     st->format      = ap_format_name(VS1053_ReadReg(VS1053_SCI_HDAT1));
+}
+
+bool AudioPlayer_RadioStart(const char *name, const char *url)
+{
+    if (s_task == NULL || url == NULL || url[0] == '\0' || !VS1053_IsPresent() || !ESPCompanion_IsWifiConnected())
+    {
+        return false;
+    }
+    taskENTER_CRITICAL();
+    snprintf(s_req_rad_name, sizeof(s_req_rad_name), "%s", (name != NULL && name[0] != '\0') ? name : "Radio");
+    snprintf(s_req_rad_url, sizeof(s_req_rad_url), "%s", url);
+    taskEXIT_CRITICAL();
+    ap_post(AP_CMD_RADIO_START, NULL);
+    return true;
+}
+
+void AudioPlayer_RadioStop(void)
+{
+    ap_post(AP_CMD_RADIO_STOP, NULL);
+}
+
+void AudioPlayer_RadioPush(const uint8_t *data, uint32_t len)
+{
+    if (!s_radio_mode || s_state == AUDIO_STATE_IDLE || data == NULL || len == 0U)
+    {
+        return;
+    }
+    uint32_t h    = s_rad_head;
+    uint32_t t    = s_rad_tail;
+    uint32_t used = (h >= t) ? (h - t) : (MM_EXT_RADIO_BUF_SIZE - t + h);
+    uint32_t free = (MM_EXT_RADIO_BUF_SIZE - 1U) - used;
+    if (len > free)
+    {
+        s_rad_drops += (len - free);
+        len = free;
+    }
+    s_rad_rx_chunks++;
+    for (uint32_t i = 0U; i < len; i++)
+    {
+        s_rad_buf[h] = data[i];
+        h            = (h + 1U) % MM_EXT_RADIO_BUF_SIZE;
+    }
+    s_rad_head = h;
+
+    if (!s_rad_flow_hold && (used + len) >= RADIO_FLOW_HIGH_BYTES)
+    {
+        s_rad_flow_hold = true;
+        ESPCompanion_RadioSetFlowPause(true);
+    }
+}
+
+void AudioPlayer_RadioSetNetState(uint8_t st, const char *info)
+{
+    if (st >= 4U)
+    {
+        st = (uint8_t)AUDIO_RADIO_ERROR;
+    }
+    s_rad_net = (AudioRadio_NetState_t)st;
+    if (info != NULL && info[0] != '\0')
+    {
+        snprintf(s_rad_info, sizeof(s_rad_info), "%s", info);
+    }
+    else if (st == (uint8_t)AUDIO_RADIO_PLAYING)
+    {
+        snprintf(s_rad_info, sizeof(s_rad_info), "Live stream");
+    }
+    else if (st == (uint8_t)AUDIO_RADIO_ERROR)
+    {
+        snprintf(s_rad_info, sizeof(s_rad_info), "Stream error");
+    }
+    if (st == (uint8_t)AUDIO_RADIO_ERROR && s_radio_mode)
+    {
+        ap_post(AP_CMD_RADIO_STOP, NULL);
+    }
+    s_track_seq++;
+}
+
+bool AudioPlayer_IsRadioActive(void)
+{
+    return s_radio_mode && (s_state != AUDIO_STATE_IDLE);
+}
+
+AudioRadio_NetState_t AudioPlayer_GetRadioNetState(void)
+{
+    return s_rad_net;
+}
+
+uint32_t AudioPlayer_GetRadioBufferPct(void)
+{
+    if (!s_radio_mode)
+    {
+        return 0U;
+    }
+    return (ap_rad_used() * 100U) / MM_EXT_RADIO_BUF_SIZE;
+}
+
+const char *AudioPlayer_GetRadioInfo(void)
+{
+    return s_rad_info;
+}
+
+void AudioPlayer_GetRadioStats(uint32_t *chunks, uint32_t *drops, uint32_t *underruns)
+{
+    if (chunks != NULL) *chunks = s_rad_rx_chunks;
+    if (drops != NULL) *drops = s_rad_drops;
+    if (underruns != NULL) *underruns = s_rad_underruns;
 }

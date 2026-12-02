@@ -130,6 +130,12 @@ bool ESPCompanion_SetIdleMode(bool idle);
  */
 bool ESPCompanion_TakePendingAppRun(char *path_out, size_t max_len);
 
+/* ---- Internet Radio Streaming Control ---- */
+bool ESPCompanion_RadioStart(const char *url);
+void ESPCompanion_RadioStop(void);
+void ESPCompanion_RadioSetFlowPause(bool pause);
+uint32_t ESPCompanion_GetRadioCrcErrors(void);
+
 /**
  * @brief Diagnostic packet counters
  */

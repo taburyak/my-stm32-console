@@ -50,6 +50,9 @@ const char        *AudioSvc_SysModeName(AudioSvc_SysMode_t mode);
 /** @brief Normal -> Repeat all -> Repeat one -> Shuffle, applied to the player and saved. */
 void               AudioSvc_CyclePlayMode(void);
 
+uint8_t            AudioSvc_GetRadioIdx(void);
+void               AudioSvc_SetRadioIdx(uint8_t idx);
+
 #ifdef __cplusplus
 }
 #endif

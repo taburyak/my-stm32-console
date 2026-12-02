@@ -26,7 +26,8 @@ typedef enum {
     UI_SCREEN_TIMER,         /* Stopwatch & Countdown Timer */
     UI_SCREEN_SCREENSAVER,   /* Idle Desk Clock & Weather / Sensor Station */
     UI_SCREEN_SOUND,         /* Volume, bass/treble and system sound routing */
-    UI_SCREEN_MUSIC          /* Music player: now playing, folder playlist, transport controls */
+    UI_SCREEN_MUSIC,         /* Music player: now playing, folder playlist, transport controls */
+    UI_SCREEN_RADIO          /* Internet radio: station list from SD:/system/radio.cfg + streaming */
 } UI_Screen_t;
 
 /**
