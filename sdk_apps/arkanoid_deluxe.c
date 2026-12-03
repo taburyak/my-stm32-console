@@ -131,15 +131,15 @@ static const char s_pwr_chars[PWR_COUNT][2] = {
     "?", "E", "S", "M", "B", "C", "+"
 };
 
-static const SDK_Note_t s_snd_wall[]   = { { 1, 6 } };
-static const SDK_Note_t s_snd_brick[]  = { { 1, 14 } };
-static const SDK_Note_t s_snd_metal[]  = { { 1, 5 }, { 0, 5 }, { 1, 5 } };
-static const SDK_Note_t s_snd_paddle[] = { { 1, 10 } };
-static const SDK_Note_t s_snd_power[]  = { { 1, 20 }, { 0, 15 }, { 1, 30 }, { 0, 15 }, { 1, 45 } };
-static const SDK_Note_t s_snd_shield[] = { { 1, 18 }, { 0, 10 }, { 1, 18 } };
-static const SDK_Note_t s_snd_lost[]   = { { 1, 120 }, { 0, 60 }, { 1, 200 } };
-static const SDK_Note_t s_snd_level[]  = { { 1, 50 }, { 0, 40 }, { 1, 50 }, { 0, 40 }, { 1, 50 }, { 0, 40 }, { 1, 200 } };
-static const SDK_Note_t s_snd_over[]   = { { 1, 150 }, { 0, 80 }, { 1, 150 }, { 0, 80 }, { 1, 400 } };
+static const SDK_Note_t s_snd_wall[]   = { { 1047, 18 } };
+static const SDK_Note_t s_snd_brick[]  = { { 880, 28 } };
+static const SDK_Note_t s_snd_metal[]  = { { 1319, 25 }, { 0, 10 }, { 1760, 40 } };
+static const SDK_Note_t s_snd_paddle[] = { { 523, 24 } };
+static const SDK_Note_t s_snd_power[]  = { { 523, 40 }, { 659, 40 }, { 784, 50 }, { 0, 10 }, { 1047, 110 } };
+static const SDK_Note_t s_snd_shield[] = { { 440, 35 }, { 0, 10 }, { 659, 60 } };
+static const SDK_Note_t s_snd_lost[]   = { { 392, 120 }, { 311, 120 }, { 233, 220 } };
+static const SDK_Note_t s_snd_level[]  = { { 523, 70 }, { 659, 70 }, { 784, 70 }, { 0, 20 }, { 784, 70 }, { 0, 20 }, { 1047, 220 } };
+static const SDK_Note_t s_snd_over[]   = { { 392, 150 }, { 349, 150 }, { 311, 160 }, { 0, 40 }, { 262, 360 } };
 
 static uint8_t  s_hp[BRICK_ROWS][BRICK_COLS];
 static uint16_t s_bricks_left;
@@ -175,6 +175,32 @@ static int16_t  s_prev_mouse_x = -1;
 
 static void sound(const SDK_Note_t *notes, uint32_t n)
 {
+    if (sys_midi_available())
+    {
+        if (notes == s_snd_brick)
+        {
+            (void)sys_midi_program(1U, 12U); /* Marimba ping */
+            (void)sys_midi_note_on(1U, 72U + (uint8_t)((s_score / 10U) % 12U), 105U);
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 42U, 70U);
+            return;
+        }
+        if (notes == s_snd_metal)
+        {
+            (void)sys_midi_program(1U, 14U); /* Tubular Bells clang */
+            (void)sys_midi_note_on(1U, 88U, 100U);
+            return;
+        }
+        if (notes == s_snd_paddle)
+        {
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 77U, 75U); /* Low Woodblock: short soft wooden bounce */
+            return;
+        }
+        if (notes == s_snd_wall || notes == s_snd_shield)
+        {
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 76U, 65U); /* Hi Woodblock */
+            return;
+        }
+    }
     (void)sys_audio_play(notes, n, 0);
 }
 

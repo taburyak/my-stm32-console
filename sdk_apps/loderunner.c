@@ -317,12 +317,12 @@ static const char *const s_base_art[4][TH] = {
     }
 };
 
-static const SDK_Note_t s_snd_dig[]   = { { 1, 18 }, { 0, 10 }, { 1, 12 } };
-static const SDK_Note_t s_snd_gold[]  = { { 1, 25 }, { 0, 15 }, { 1, 45 } };
-static const SDK_Note_t s_snd_open[]  = { { 1, 40 }, { 0, 25 }, { 1, 40 }, { 0, 25 }, { 1, 90 } };
-static const SDK_Note_t s_snd_trap[]  = { { 1, 20 } };
-static const SDK_Note_t s_snd_die[]   = { { 1, 120 }, { 0, 60 }, { 1, 140 }, { 0, 60 }, { 1, 260 } };
-static const SDK_Note_t s_snd_win[]   = { { 1, 50 }, { 0, 30 }, { 1, 50 }, { 0, 30 }, { 1, 50 }, { 0, 30 }, { 1, 180 } };
+static const SDK_Note_t s_snd_dig[]   = { { 220, 35 }, { 0, 10 }, { 165, 45 } };
+static const SDK_Note_t s_snd_gold[]  = { { 784, 40 }, { 0, 10 }, { 1047, 70 } };
+static const SDK_Note_t s_snd_open[]  = { { 523, 55 }, { 659, 55 }, { 784, 55 }, { 0, 15 }, { 1047, 120 } };
+static const SDK_Note_t s_snd_trap[]  = { { 311, 40 } };
+static const SDK_Note_t s_snd_die[]   = { { 392, 110 }, { 330, 110 }, { 294, 120 }, { 0, 30 }, { 196, 260 } };
+static const SDK_Note_t s_snd_win[]   = { { 523, 60 }, { 659, 60 }, { 784, 60 }, { 0, 15 }, { 988, 70 }, { 0, 15 }, { 1047, 190 } };
 
 static SDK_EXT_BSS uint16_t s_spr_player[POSE_COUNT][TW * TH];
 static SDK_EXT_BSS uint16_t s_spr_guard[POSE_COUNT][TW * TH];

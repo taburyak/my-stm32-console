@@ -145,12 +145,12 @@ static const uint16_t s_sym_colors[8] = {
     0xFFFFU  /* 7: Flash White */
 };
 
-static const SDK_Note_t s_snd_move[]  = { { 1, 5 } };
-static const SDK_Note_t s_snd_cycle[] = { { 1, 10 } };
-static const SDK_Note_t s_snd_lock[]  = { { 1, 14 } };
-static const SDK_Note_t s_snd_match[] = { { 1, 35 }, { 0, 20 }, { 1, 50 }, { 0, 20 }, { 1, 70 } };
-static const SDK_Note_t s_snd_round[] = { { 1, 50 }, { 0, 30 }, { 1, 50 }, { 0, 30 }, { 1, 60 }, { 0, 30 }, { 1, 180 } };
-static const SDK_Note_t s_snd_over[]  = { { 1, 150 }, { 0, 80 }, { 1, 150 }, { 0, 80 }, { 1, 350 } };
+static const SDK_Note_t s_snd_move[]  = { { 784, 16 } };
+static const SDK_Note_t s_snd_cycle[] = { { 659, 22 } };
+static const SDK_Note_t s_snd_lock[]  = { { 294, 30 } };
+static const SDK_Note_t s_snd_match[] = { { 523, 45 }, { 659, 45 }, { 784, 55 }, { 0, 10 }, { 1047, 90 } };
+static const SDK_Note_t s_snd_round[] = { { 523, 60 }, { 659, 60 }, { 784, 60 }, { 0, 15 }, { 880, 70 }, { 0, 15 }, { 1047, 180 } };
+static const SDK_Note_t s_snd_over[]  = { { 392, 140 }, { 349, 140 }, { 311, 150 }, { 0, 40 }, { 262, 340 } };
 
 /* Pre-rendered 16x16 tile sprites & 8x8 mini icons in External SRAM */
 static SDK_EXT_BSS uint16_t s_tile_spr[8][CELL * CELL];

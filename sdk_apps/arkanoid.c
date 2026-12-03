@@ -49,12 +49,12 @@ static const uint16_t s_row_colors[BRICK_ROWS] = {
     COLOR_MAGENTA, COLOR_RED, COLOR_AMBER, COLOR_YELLOW, COLOR_NEON_GREEN, COLOR_CYAN,
 };
 
-static const SDK_Note_t s_snd_wall[]   = { { 1, 6 } };
-static const SDK_Note_t s_snd_brick[]  = { { 1, 15 } };
-static const SDK_Note_t s_snd_paddle[] = { { 1, 10 } };
-static const SDK_Note_t s_snd_lost[]   = { { 1, 120 }, { 0, 60 }, { 1, 200 } };
-static const SDK_Note_t s_snd_level[]  = { { 1, 50 }, { 0, 40 }, { 1, 50 }, { 0, 40 }, { 1, 50 }, { 0, 40 }, { 1, 200 } };
-static const SDK_Note_t s_snd_over[]   = { { 1, 150 }, { 0, 80 }, { 1, 150 }, { 0, 80 }, { 1, 400 } };
+static const SDK_Note_t s_snd_wall[]   = { { 1047, 18 } };
+static const SDK_Note_t s_snd_brick[]  = { { 880, 28 } };
+static const SDK_Note_t s_snd_paddle[] = { { 523, 24 } };
+static const SDK_Note_t s_snd_lost[]   = { { 392, 120 }, { 311, 120 }, { 233, 220 } };
+static const SDK_Note_t s_snd_level[]  = { { 523, 70 }, { 659, 70 }, { 784, 70 }, { 0, 20 }, { 784, 70 }, { 0, 20 }, { 1047, 220 } };
+static const SDK_Note_t s_snd_over[]   = { { 392, 150 }, { 349, 150 }, { 311, 160 }, { 0, 40 }, { 262, 360 } };
 
 static uint8_t  s_hp[BRICK_ROWS][BRICK_COLS];
 static uint16_t s_bricks_left;
@@ -75,6 +75,26 @@ static int16_t  s_prev_mouse_x = -1;
 
 static void sound(const SDK_Note_t *notes, uint32_t n)
 {
+    if (sys_midi_available())
+    {
+        if (notes == s_snd_brick)
+        {
+            (void)sys_midi_program(1U, 12U); /* Marimba ping */
+            (void)sys_midi_note_on(1U, 72U + (uint8_t)((s_score / 10U) % 12U), 105U);
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 42U, 70U); /* Closed Hi-Hat */
+            return;
+        }
+        if (notes == s_snd_paddle)
+        {
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 77U, 75U); /* Low Woodblock: short soft wooden bounce */
+            return;
+        }
+        if (notes == s_snd_wall)
+        {
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 76U, 65U); /* Hi Woodblock */
+            return;
+        }
+    }
     (void)sys_audio_play(notes, n, 0);
 }
 

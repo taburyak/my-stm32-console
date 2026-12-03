@@ -47,10 +47,10 @@ static const uint16_t s_colors[8] = {
 static const int8_t s_kicks[][2] = { { 0, 0 }, { -1, 0 }, { 1, 0 }, { -2, 0 }, { 2, 0 }, { 0, -1 } };
 static const uint16_t s_line_points[5] = { 0, 40, 100, 300, 1200 };
 
-static const SDK_Note_t s_snd_move[]  = { { 1, 4 } };
-static const SDK_Note_t s_snd_lock[]  = { { 1, 12 } };
-static const SDK_Note_t s_snd_clear[] = { { 1, 40 }, { 0, 30 }, { 1, 40 }, { 0, 30 }, { 1, 80 } };
-static const SDK_Note_t s_snd_over[]  = { { 1, 150 }, { 0, 80 }, { 1, 150 }, { 0, 80 }, { 1, 400 } };
+static const SDK_Note_t s_snd_move[]  = { { 784, 18 } };
+static const SDK_Note_t s_snd_lock[]  = { { 262, 35 } };
+static const SDK_Note_t s_snd_clear[] = { { 523, 55 }, { 659, 55 }, { 784, 65 }, { 1047, 130 } };
+static const SDK_Note_t s_snd_over[]  = { { 494, 150 }, { 440, 150 }, { 392, 160 }, { 330, 320 } };
 
 static uint8_t  s_board[ROWS][COLS];
 static uint8_t  s_shown[ROWS][COLS];
@@ -71,6 +71,31 @@ static uint8_t  s_clear_n;
 
 static void sound(const SDK_Note_t *notes, uint32_t n)
 {
+    if (sys_midi_available())
+    {
+        if (notes == s_snd_move)
+        {
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 42U, 48U); /* Closed Hi-Hat: short, dry soft tick */
+            return;
+        }
+        if (notes == s_snd_lock)
+        {
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 77U, 95U); /* Low Woodblock: short dull thud */
+            return;
+        }
+        if (notes == s_snd_clear)
+        {
+            (void)sys_midi_program(0U, 12U); /* Marimba ascending arpeggio (no cymbals) */
+            (void)sys_audio_play(notes, n, SDK_AUDIO_CH(0U));
+            return;
+        }
+        if (notes == s_snd_over)
+        {
+            (void)sys_midi_program(0U, 81U);
+            (void)sys_audio_play(notes, n, SDK_AUDIO_CH(0U));
+            return;
+        }
+    }
     (void)sys_audio_play(notes, n, 0);
 }
 
@@ -325,7 +350,7 @@ static void game_over(void)
 {
     s_state = ST_OVER;
     save_best();
-    sound(s_snd_over, 5);
+    sound(s_snd_over, sizeof(s_snd_over) / sizeof(s_snd_over[0]));
     draw_board_message("GAME OVER", "A: AGAIN", COLOR_RED);
 }
 
@@ -443,11 +468,14 @@ static void lock_piece(uint32_t now)
     {
         s_state = ST_CLEAR;
         s_clear_tick = now;
-        sound(s_snd_clear, 5);
+        sound(s_snd_clear, sizeof(s_snd_clear) / sizeof(s_snd_clear[0]));
     }
     else
     {
-        sound(s_snd_lock, 1);
+        if (!s_on_ground)
+        {
+            sound(s_snd_lock, 1); /* Hard drop (or instant lock): play thud now */
+        }
         spawn_next(now);
     }
 }
@@ -483,6 +511,10 @@ static void finish_clear(uint32_t now)
     draw_stats();
 
     s_state = ST_PLAY;
+    if (sys_midi_available())
+    {
+        (void)sys_midi_program(1U, 12U); /* Pre-warm RT-MIDI plugin so first SFX has zero latency */
+    }
     spawn_next(now);
 }
 
@@ -555,9 +587,11 @@ static void play_frame(const SDK_Input_t *in, uint32_t now, uint32_t *last_h)
     if (grounded && !s_on_ground)
     {
         s_lock_tick = now;
+        sound(s_snd_lock, 1); /* Instant tactile thud the moment the piece touches down */
     }
     s_on_ground = grounded;
-    if (s_on_ground && ((now - s_lock_tick) >= LOCK_DELAY_MS))
+    uint32_t lock_ms = soft ? 120U : LOCK_DELAY_MS;
+    if (s_on_ground && ((now - s_lock_tick) >= lock_ms))
     {
         lock_piece(now);
     }

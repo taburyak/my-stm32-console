@@ -81,12 +81,12 @@ static const uint8_t  s_row_type[FLEET_ROWS]  = { 0, 1, 1, 2, 2 };
 static const uint8_t  s_type_points[3]        = { 30, 20, 10 };
 static const uint16_t s_ufo_points[4]         = { 50, 100, 150, 300 };
 
-static const SDK_Note_t s_snd_shot[]   = { { 1, 8 } };
-static const SDK_Note_t s_snd_kill[]   = { { 1, 20 }, { 0, 10 }, { 1, 10 } };
-static const SDK_Note_t s_snd_hit[]    = { { 1, 300 }, { 0, 100 }, { 1, 300 } };
-static const SDK_Note_t s_snd_ufo[]    = { { 1, 40 }, { 0, 30 }, { 1, 40 }, { 0, 30 }, { 1, 40 } };
-static const SDK_Note_t s_snd_march[4][1] = { { { 1, 30 } }, { { 1, 22 } }, { { 1, 30 } }, { { 1, 16 } } };
-static const SDK_Note_t s_snd_over[]   = { { 1, 150 }, { 0, 80 }, { 1, 150 }, { 0, 80 }, { 1, 500 } };
+static const SDK_Note_t s_snd_shot[]   = { { 1319, 25 } };
+static const SDK_Note_t s_snd_kill[]   = { { 587, 30 }, { 392, 30 }, { 220, 45 } };
+static const SDK_Note_t s_snd_hit[]    = { { 220, 140 }, { 147, 140 }, { 98, 260 } };
+static const SDK_Note_t s_snd_ufo[]    = { { 880, 45 }, { 1175, 45 }, { 880, 45 }, { 1175, 45 }, { 880, 60 } };
+static const SDK_Note_t s_snd_march[4][1] = { { { 98, 45 } }, { { 87, 45 } }, { { 82, 45 } }, { { 73, 45 } } };
+static const SDK_Note_t s_snd_over[]   = { { 294, 150 }, { 262, 150 }, { 233, 160 }, { 0, 40 }, { 196, 400 } };
 
 /* ---------------------------------------------------------------- state */
 
@@ -122,6 +122,30 @@ static uint8_t  s_wave;
 
 static void sound(const SDK_Note_t *notes, uint32_t n)
 {
+    if (sys_midi_available())
+    {
+        if (notes == s_snd_shot)
+        {
+            (void)sys_midi_program(1U, 118U); /* Synth Drum: crisp decaying laser pew */
+            (void)sys_midi_note_on(1U, 86U, 90U);
+            return;
+        }
+        if (notes == s_snd_kill)
+        {
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 38U, 110U); /* Snare burst */
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 36U, 105U); /* Kick thump */
+            return;
+        }
+        if (notes == s_snd_hit)
+        {
+            (void)sys_midi_note_on(SDK_MIDI_CH_DRUMS, 49U, 120U); /* Crash */
+        }
+        else if (notes == s_snd_march[0] || notes == s_snd_march[1] ||
+                 notes == s_snd_march[2] || notes == s_snd_march[3])
+        {
+            (void)sys_midi_program(0U, 38U); /* Synth Bass 1 for classic 4-note march */
+        }
+    }
     (void)sys_audio_play(notes, n, 0);
 }
 

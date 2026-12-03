@@ -99,11 +99,11 @@ static const char *const s_ghost_art[TILE] = {
     "BB.BB.BB.BB"
 };
 
-static const SDK_Note_t s_snd_chomp[]  = { { 1, 5 } };
-static const SDK_Note_t s_snd_power[]  = { { 1, 20 }, { 0, 15 }, { 1, 30 } };
-static const SDK_Note_t s_snd_eat_g[]  = { { 1, 35 }, { 0, 20 }, { 1, 60 } };
-static const SDK_Note_t s_snd_die[]    = { { 1, 100 }, { 0, 60 }, { 1, 120 }, { 0, 60 }, { 1, 250 } };
-static const SDK_Note_t s_snd_start[]  = { { 1, 50 }, { 0, 40 }, { 1, 50 }, { 0, 40 }, { 1, 100 } };
+static const SDK_Note_t s_snd_chomp[]  = { { 440, 22 } };
+static const SDK_Note_t s_snd_power[]  = { { 523, 45 }, { 784, 45 }, { 1047, 80 } };
+static const SDK_Note_t s_snd_eat_g[]  = { { 659, 45 }, { 880, 45 }, { 1319, 90 } };
+static const SDK_Note_t s_snd_die[]    = { { 523, 100 }, { 466, 100 }, { 415, 110 }, { 349, 110 }, { 262, 240 } };
+static const SDK_Note_t s_snd_start[]  = { { 494, 90 }, { 988, 90 }, { 740, 90 }, { 622, 90 }, { 988, 160 } };
 
 typedef struct {
     int16_t px, py;         /* Pixel coordinates relative to MAP_X, MAP_Y */
@@ -143,6 +143,13 @@ static uint8_t  s_wave;
 
 static void sound(const SDK_Note_t *notes, uint32_t n)
 {
+    if (sys_midi_available() && notes == s_snd_chomp)
+    {
+        static uint8_t s_waka = 0U;
+        (void)sys_midi_program(1U, 12U); /* Marimba waka-waka */
+        (void)sys_midi_note_on(1U, (s_waka++ & 1U) ? 62U : 67U, 85U);
+        return;
+    }
     (void)sys_audio_play(notes, n, 0);
 }
 

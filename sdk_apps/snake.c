@@ -26,9 +26,9 @@ static const int8_t s_dx[4] = { 0, 1, 0, -1 };
 static const int8_t s_dy[4] = { -1, 0, 1, 0 };
 static const char *const s_mode_name[MODE_COUNT] = { "WALLS", "WRAP " };
 
-static const SDK_Note_t s_snd_eat[]   = { { 1, 25 } };
-static const SDK_Note_t s_snd_die[]   = { { 1, 90 }, { 0, 60 }, { 1, 90 }, { 0, 60 }, { 1, 300 } };
-static const SDK_Note_t s_snd_start[] = { { 1, 40 }, { 0, 40 }, { 1, 40 } };
+static const SDK_Note_t s_snd_eat[]   = { { 880, 45 } };
+static const SDK_Note_t s_snd_die[]   = { { 392, 110 }, { 330, 110 }, { 294, 110 }, { 0, 30 }, { 220, 280 } };
+static const SDK_Note_t s_snd_start[] = { { 523, 60 }, { 659, 60 }, { 784, 100 } };
 
 static uint8_t  s_body_x[MAX_LEN];
 static uint8_t  s_body_y[MAX_LEN];

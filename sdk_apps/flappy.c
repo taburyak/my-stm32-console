@@ -53,9 +53,9 @@ static const char *const s_bird_rows[2][BIRD_H] = {
       "wwwwYYYYOOOOO.", "wwwYYYYYYOOO..", ".wwYYYYYYY....", "....YYYYY.....", ".............." },
 };
 
-static const SDK_Note_t s_snd_flap[]  = { { 1, 6 } };
-static const SDK_Note_t s_snd_point[] = { { 1, 20 } };
-static const SDK_Note_t s_snd_hit[]   = { { 1, 160 }, { 0, 60 }, { 1, 240 } };
+static const SDK_Note_t s_snd_flap[]  = { { 587, 24 } };
+static const SDK_Note_t s_snd_point[] = { { 1047, 55 } };
+static const SDK_Note_t s_snd_hit[]   = { { 294, 120 }, { 220, 120 }, { 147, 240 } };
 
 /* Compact sprites in fast Internal SRAM (zero FSMC bus contention!) */
 static uint16_t s_bird[2][BIRD_W * BIRD_H];
