@@ -1,5 +1,6 @@
 #include "esp_companion.h"
 #include "audio_player.h"
+#include "audio_service.h"
 #include "stm32f4xx_ll_usart.h"
 #include "temp_sensor.h"
 #include "ui_manager.h"
@@ -621,6 +622,75 @@ static bool Handle_File_Rpc(const char *line)
         return true;
     }
 
+    /* 14. Audio / Radio Remote Control from Web Studio: ESP32:AUD_CTL,<op>[,<arg>] */
+    if ((p_cmd = strstr(line, "AUD_CTL,")) != NULL)
+    {
+        const char *op = p_cmd + 8;
+        const char *c1 = strchr(op, ',');
+        const char *arg = (c1 != NULL) ? (c1 + 1) : "";
+        bool ok = true;
+
+        if (strncmp(op, "PLAY", 4) == 0)
+        {
+            if (arg[0] != '\0')
+            {
+                ok = AudioPlayer_Play(Normalize_Rel_Path(arg));
+            }
+            else
+            {
+                AudioPlayer_TogglePause();
+            }
+        }
+        else if (strncmp(op, "STOP", 4) == 0)
+        {
+            AudioPlayer_Stop();
+        }
+        else if (strncmp(op, "NEXT", 4) == 0)
+        {
+            AudioPlayer_Next();
+        }
+        else if (strncmp(op, "PREV", 4) == 0)
+        {
+            AudioPlayer_Prev();
+        }
+        else if (strncmp(op, "VOL", 3) == 0)
+        {
+            int v = atoi(arg);
+            if (v < 0) v = 0;
+            if (v > (int)AUDIO_VOLUME_MAX) v = (int)AUDIO_VOLUME_MAX;
+            AudioSvc_SetVolume((uint8_t)v);
+            AudioSvc_Save();
+        }
+        else if (strncmp(op, "MUTE", 4) == 0)
+        {
+            AudioSvc_SetMuted(!AudioSvc_IsMuted());
+        }
+        else if (strncmp(op, "RADIO", 5) == 0)
+        {
+            const char *bar = strchr(arg, '|');
+            if (bar != NULL)
+            {
+                char rname[AUDIO_PLAYER_TITLE_MAX];
+                size_t nlen = (size_t)(bar - arg);
+                if (nlen >= sizeof(rname)) nlen = sizeof(rname) - 1U;
+                memcpy(rname, arg, nlen);
+                rname[nlen] = '\0';
+                ok = AudioPlayer_RadioStart(rname, bar + 1);
+            }
+            else
+            {
+                ok = AudioPlayer_RadioStart("Web Radio", arg);
+            }
+        }
+        else
+        {
+            ok = false;
+        }
+
+        Send_Raw_Line(ok ? "STM32:FOK,0\n" : "STM32:FERR\n");
+        return true;
+    }
+
     return false;
 }
 
@@ -949,6 +1019,44 @@ void ESPCompanion_Poll(void)
         if (len > 0)
         {
             Send_Raw_Line(s_tx_buf);
+        }
+
+        /* 3.5. Audio / Now-Playing Telemetry (on change or every 2 s) */
+        static uint32_t last_aud_tx = 0U;
+        static uint32_t last_aud_sig = 0xFFFFFFFFUL;
+        uint32_t aud_seq  = AudioPlayer_GetTrackSeq();
+        uint8_t  aud_vol  = AudioSvc_GetVolume();
+        uint8_t  aud_mute = AudioSvc_IsMuted() ? 1U : 0U;
+        uint8_t  aud_st   = (uint8_t)AudioPlayer_GetState();
+        uint32_t aud_sig  = (aud_seq << 12) | ((uint32_t)aud_vol << 4) | ((uint32_t)aud_mute << 2) | aud_st;
+        if (aud_sig != last_aud_sig || (HAL_GetTick() - last_aud_tx) >= 2000U)
+        {
+            last_aud_sig = aud_sig;
+            last_aud_tx  = HAL_GetTick();
+            CCMRAM_BUF static AudioPlayer_Status_t ast;
+            AudioPlayer_GetStatus(&ast);
+            char clean_title[40];
+            size_t j = 0U;
+            for (size_t i = 0U; ast.title[i] != '\0' && j + 1U < sizeof(clean_title); i++)
+            {
+                char ch = ast.title[i];
+                if (ch >= 0x20 && ch <= 0x7E && ch != ',' && ch != '"' && ch != '\\')
+                {
+                    clean_title[j++] = ch;
+                }
+            }
+            clean_title[j] = '\0';
+            int alen = snprintf(s_tx_buf, sizeof(s_tx_buf),
+                                "STM32:AUD,ST=%u,RAD=%u,VOL=%u,MUTE=%u,TITLE=%s\n",
+                                (unsigned int)ast.state,
+                                ast.is_radio ? 1U : 0U,
+                                (unsigned int)aud_vol,
+                                (unsigned int)aud_mute,
+                                clean_title);
+            if (alen > 0)
+            {
+                Send_Raw_Line(s_tx_buf);
+            }
         }
     }
 }
