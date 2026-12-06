@@ -114,7 +114,7 @@ CCMRAM_BUF uint8_t ucHeapInternal[INTERNAL_HEAP_SIZE];
 /* Region Configuration for Heap_5 (regions sorted by address) */
 const HeapRegion_t xHeapRegions[] = {
     { ucHeapInternal, INTERNAL_HEAP_SIZE },                          // Region 1: CCM RAM
-    { (uint8_t *)MM_EXT_OS_HEAP_BASE, MM_EXT_OS_HEAP_SIZE },         // Region 2: External SRAM 0x68040000..0x6807FFFF
+    { (uint8_t *)MM_EXT_OS_HEAP_BASE, MM_EXT_OS_HEAP_SIZE },         // Region 2: External SRAM 0x68060000..0x68073FFF
     { NULL, 0 }                                                      // The Terminator
 };
 

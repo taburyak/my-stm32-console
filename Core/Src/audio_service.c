@@ -1,13 +1,14 @@
 #include "audio_service.h"
 #include "audio_player.h"
 #include "beeper.h"
+#include "board_config.h"
 #include "vs1053.h"
 #include "AT24Cxx.h"
 #include <stdio.h>
 #include <string.h>
 
 /* OS EEPROM area 0x00..0x7F: 0x00 UI config (ui_manager.c), 0x20 this block (one 8-byte page) */
-#define AUDIO_EEPROM_ADDR   0x20U
+#define AUDIO_EEPROM_ADDR   BOARD_EEPROM_AUDIO_CFG_ADDR
 #define AUDIO_EEPROM_MAGIC  0xC1U
 
 #define AUDIO_DEFAULT_VOLUME  70U

@@ -1,6 +1,7 @@
 #include "esp_companion.h"
 #include "audio_player.h"
 #include "audio_service.h"
+#include "board_config.h"
 #include "stm32f4xx_ll_usart.h"
 #include "temp_sensor.h"
 #include "ui_manager.h"
@@ -22,7 +23,7 @@ extern IWDG_HandleTypeDef hiwdg;
 #define ESP_LINE_BUF_SIZE    1152U
 #define ESP_TX_BUF_SIZE      1152U
 
-#define WIFI_CFG_PATH        "system/wifi.cfg"
+#define WIFI_CFG_PATH        BOARD_SD_WIFI_CFG
 
 static uint8_t  s_rx_dma_buf[ESP_RX_DMA_BUF_SIZE] __attribute__((aligned(4)));
 static uint16_t s_rx_read_ptr = 0U;

@@ -2221,7 +2221,7 @@ static void sc_show_error_screen(void)
 
 static void sc_zero_vm(void)
 {
-    /* ScriptVM_t lives in 0-WS 32-bit internal SRAM sandbox (0x20018000) */
+    /* ScriptVM_t lives in 0-WS 32-bit internal SRAM sandbox (MM_APP_RAM_BASE = 0x20010000) */
     uint32_t *p = (uint32_t *)SCRIPT_VM_INTERNAL_ADDR;
     uint32_t words = (uint32_t)(sizeof(ScriptVM_t) / 4U);
     while (words--)

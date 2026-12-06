@@ -342,15 +342,18 @@ static bool ap_pick_track(int32_t step, bool shuffle, bool wrap, char *out, uint
         bool is_cur = (strcmp(s_fno->fname, cur) == 0);
         if (!shuffle && step > 0)
         {
-            if (count == 0U) snprintf(edge, sizeof(edge), "%s", s_fno->fname);
-            if (prev_was_cur && pick[0] == '\0') snprintf(pick, sizeof(pick), "%s", s_fno->fname);
+            if (count == 0U) snprintf(edge, sizeof(edge), "%.*s", (int)(sizeof(edge) - 1U), s_fno->fname);
+            if (prev_was_cur && pick[0] == '\0')
+            {
+                snprintf(pick, sizeof(pick), "%.*s", (int)(sizeof(pick) - 1U), s_fno->fname);
+            }
         }
         else if (!shuffle)
         {
             /* Until the current track shows up, pick trails one entry behind it ("" if it is the first) */
-            if (is_cur)      found = true;
-            else if (!found) snprintf(pick, sizeof(pick), "%s", s_fno->fname);
-            snprintf(edge, sizeof(edge), "%s", s_fno->fname);
+            if (is_cur) found = true;
+            else if (!found) snprintf(pick, sizeof(pick), "%.*s", (int)(sizeof(pick) - 1U), s_fno->fname);
+            snprintf(edge, sizeof(edge), "%.*s", (int)(sizeof(edge) - 1U), s_fno->fname);
         }
         if (is_cur) cur_idx = count;
         prev_was_cur = is_cur;
@@ -369,7 +372,7 @@ static bool ap_pick_track(int32_t step, bool shuffle, bool wrap, char *out, uint
         if (f_opendir(s_dir, dir) != FR_OK) return false;
         for (uint32_t i = 0U; i <= r && ap_next_entry(); i++)
         {
-            if (i == r) snprintf(pick, sizeof(pick), "%s", s_fno->fname);
+            if (i == r) snprintf(pick, sizeof(pick), "%.*s", (int)(sizeof(pick) - 1U), s_fno->fname);
         }
         (void)f_closedir(s_dir);
     }
@@ -378,8 +381,28 @@ static bool ap_pick_track(int32_t step, bool shuffle, bool wrap, char *out, uint
         if (!wrap) return false;
         snprintf(pick, sizeof(pick), "%s", edge);
     }
-    if (dir[0] != '\0') snprintf(out, out_size, "%s/%s", dir, pick);
-    else                snprintf(out, out_size, "%s", pick);
+    if (out_size == 0U)
+    {
+        return false;
+    }
+    if (dir[0] != '\0')
+    {
+        size_t dlen = strlen(dir);
+        if (dlen + 2U < out_size)
+        {
+            memcpy(out, dir, dlen);
+            out[dlen] = '/';
+            snprintf(out + dlen + 1U, out_size - dlen - 1U, "%.*s", (int)(out_size - dlen - 2U), pick);
+        }
+        else
+        {
+            snprintf(out, out_size, "%.*s", (int)(out_size - 1U), dir);
+        }
+    }
+    else
+    {
+        snprintf(out, out_size, "%.*s", (int)(out_size - 1U), pick);
+    }
     return pick[0] != '\0';
 }
 

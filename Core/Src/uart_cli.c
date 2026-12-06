@@ -11,6 +11,8 @@
 #include "audio_player.h"
 #include "audio_service.h"
 #include "beeper.h"
+#include "board_caps.h"
+#include "board_config.h"
 #include "ui_manager.h"
 #include "memory_map.h"
 #include "ccmram.h"
@@ -186,7 +188,10 @@ static void resolve_sd_path(const char *in, char *out, size_t max_len)
         }
     }
 
-    snprintf(out, max_len, "%s", work);
+    if (max_len > 0U)
+    {
+        snprintf(out, max_len, "%.*s", (int)(max_len - 1U), work);
+    }
 }
 
 static void cmd_help(void)
@@ -666,7 +671,13 @@ static void cmd_sysinfo(void)
     bool sd_ok = SDCard_IsMounted() && SDCard_GetFreeSpace(&total_mb, &free_mb);
     uint32_t up_s = HAL_GetTick() / 1000UL;
 
+    printf("Board:    %s (%s @ %u MHz)\r\n", BOARD_NAME_STR, BOARD_MCU_STR, (unsigned int)BOARD_CPU_CLOCK_MHZ);
     printf("FW:       v%s (SDK API v%u)\r\n", CONSOLE_FW_VERSION_STR, (unsigned int)SDK_API_VERSION);
+    {
+        char caps_buf[96];
+        Board_FormatCapsSummary(caps_buf, sizeof(caps_buf));
+        printf("Caps:     %s\r\n", (caps_buf[0] != '\0') ? caps_buf : "none");
+    }
     printf("Uptime:   %lu s (%lu:%02lu:%02lu)\r\n",
            (unsigned long)up_s,
            (unsigned long)(up_s / 3600UL),

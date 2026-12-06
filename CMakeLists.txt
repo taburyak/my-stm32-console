@@ -106,6 +106,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     FATFS/Target/bsp_driver_sd.c
     Libs/lvgl_port/lv_port_console.c
     Core/Src/status_led.c
+    Core/Src/board_caps.c
     Core/Src/buttons_manager.c
     Core/Src/beeper.c
     Core/Src/system_post.c
@@ -123,6 +124,11 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Libs/tinyusb_patch/hcd_dwc2.c
     Libs/tinyusb/src/portable/synopsys/dwc2/dwc2_common.c
     Core/Src/ui_manager.c
+    Core/Src/ui_files.c
+    Core/Src/ui_games.c
+    Core/Src/ui_media.c
+    Core/Src/ui_widgets.c
+    Core/Src/ui_settings.c
     Core/Src/app_loader.c
     Core/Src/app_files.c
     Core/Src/app_storage.c
@@ -147,6 +153,7 @@ set(CONSOLE_OWNED_SOURCES
     Core/Src/audio_player.c
     Core/Src/audio_service.c
     Core/Src/beeper.c
+    Core/Src/board_caps.c
     Core/Src/buttons_manager.c
     Core/Src/ccmram.c
     Core/Src/esp_companion.c
@@ -160,6 +167,11 @@ set(CONSOLE_OWNED_SOURCES
     Core/Src/uart_cli.c
     Core/Src/uart_loader.c
     Core/Src/ui_manager.c
+    Core/Src/ui_files.c
+    Core/Src/ui_games.c
+    Core/Src/ui_media.c
+    Core/Src/ui_widgets.c
+    Core/Src/ui_settings.c
     Core/Src/usb_host_manager.c
     Libs/lvgl_port/lv_port_console.c
     Libs/ILI9341/src/ili9341_simple.c
