@@ -52,12 +52,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned.
   - Initial pinning prototype did not appear in the Hub and caused a system reset/lost USB keyboard on one game, so all pin action and startup paths are disabled.
   - Before re-enabling, validate catalog persistence, non-overlapping W25Q regions, shared external-SRAM buffers, SPI write/erase timing, and failure recovery independently of Games UI.
 - [x] UART3 OTA baud negotiation: keep interactive CLI/debug at `115200`, request a temporary `230400` XMODEM mode with an explicit PC/console handshake, and restore `115200` after success, timeout, or failure.
-- [ ] Architecture portability & hardware-capability revision:
-  - Audit project structure, dead code/docs, stale comments, duplicate helpers, generated-vs-owned files, and magic constants; consolidate product configuration into explicit board/project headers.
-  - Define portable service contracts and hardware capability discovery for display, touch/mouse/keyboard/gamepad, UART CLI/debug, storage (SD + W25Q), RTC/sensors, buzzer/audio, and optional ESP32 companion.
-  - Treat every optional peripheral as degradable: no keyboard, mouse, gamepad, touch, audio board, SD, or ESP32 companion must remove another usable input/output path or break boot/UI.
-  - Separate board support from portable OS/services/apps: keep MCU/HAL-specific code, pin maps, memory layout, DMA constraints, clock/peripheral setup, and BSP calls behind `board/` or `bsp/` adapters with documented implementation points for STM32 and future Infineon/other MCUs.
-  - Produce a migration guide with required adapter APIs and validation checklist for display init/window drawing, UART debug/CLI, block storage, input polling/events, RTC/time, audio, companion link, and firmware update.
+- [~] Architecture portability & hardware-capability revision:
+  - [x] Phase 1 — audit, warning-free hygiene, product config & UI modularization: consolidated board constants/EEPROM offsets/SD paths/compile flags into `Core/Inc/board_config.h`, added runtime hardware capability discovery (`Core/Inc/board_caps.h`, `Core/Src/board_caps.c`, exposed via CLI `sysinfo`), decomposed monolithic `Core/Src/ui_manager.c` (6.6k LOC) into focused screen modules (`ui_manager.c`, `ui_files.c`, `ui_games.c`, `ui_media.c`, `ui_widgets.c`, `ui_settings.c` + `ui_internal.h`), fixed remaining compiler warnings, and synced `PROJECT_REFERENCE.md` / `README.md` / `ROADMAP_ESP32_C6.md`.
+  - [ ] Phase 2 — separate board support from portable OS/services/apps: move MCU/HAL-specific code, pin maps, memory layout, DMA constraints, clock/peripheral setup, and BSP calls behind `board/` or `bsp/` adapters with explicit degradable peripheral contracts.
+  - [ ] Phase 3 — produce an MCU migration guide with required adapter APIs and validation checklist for display init/window drawing, UART debug/CLI, block storage, input polling/events, RTC/time, audio, companion link, and firmware update.
 
 ## Later
 
