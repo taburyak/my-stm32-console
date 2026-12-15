@@ -1332,13 +1332,12 @@ static void pomo_update_hud(uint32_t rem_ms)
     s_pomo_last_hud_sec = sec;
 
     char line[32];
-    (void)ESPCompanion_HudSetLine(0U, "POMODORO");
     (void)ESPCompanion_HudSetLine(1U, pomo_phase_name(s_pomo_phase));
-    snprintf(line, sizeof(line), "%02lu:%02lu", (unsigned long)(sec / 60UL), (unsigned long)(sec % 60UL));
+    snprintf(line, sizeof(line), "TIME: %02lu:%02lu", (unsigned long)(sec / 60UL), (unsigned long)(sec % 60UL));
     (void)ESPCompanion_HudSetLine(2U, line);
-    snprintf(line, sizeof(line), "Sessions: %u", (unsigned int)s_pomo_sessions);
+    snprintf(line, sizeof(line), "SESSIONS: %u  %s", (unsigned int)s_pomo_sessions,
+             s_pomo_running ? "RUN" : "PAUSE");
     (void)ESPCompanion_HudSetLine(3U, line);
-    (void)ESPCompanion_HudSetLine(4U, s_pomo_running ? "Running" : "Paused");
 }
 
 static void pomo_btn_cb(lv_event_t *e)
@@ -1393,6 +1392,7 @@ static void pomo_btn_cb(lv_event_t *e)
             lv_label_set_text(s_pomo_lbl_primary, s_pomo_running ? LV_SYMBOL_PAUSE " Pause" : LV_SYMBOL_PLAY " Start");
         }
         s_pomo_last_hud_sec = 0xFFFFFFFFUL;
+        pomo_update_hud(pomo_current_remaining());
     }
     else if (act == 5U) /* Reset */
     {
@@ -1499,6 +1499,8 @@ void UI_Office_BuildPomodoroScreen(void)
     if (ESPCompanion_IsConnected())
     {
         (void)ESPCompanion_HudClear();
+        (void)ESPCompanion_HudSetPersistent(true);
+        (void)ESPCompanion_HudSetLine(0U, "=== POMODORO FOCUS ===");
         s_pomo_last_hud_sec = 0xFFFFFFFFUL;
         pomo_update_hud(rem);
     }
