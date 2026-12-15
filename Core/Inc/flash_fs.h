@@ -77,6 +77,12 @@ int32_t FlashFS_KvList(FlashFS_Entry_t *entries, uint32_t max_entries);
 int32_t FlashFS_CopyFromSD(const char *sd_path, const char *flash_path);
 int32_t FlashFS_CopyToSD(const char *flash_path, const char *sd_path);
 
+/* Pinned Games & Assets Library (/games/<app>.bin, .c, .bmp, and /games/<app>/ assets) */
+bool    FlashFS_IsGamePinned(const char *filename);
+bool    FlashFS_PinGameFromSD(const char *filename, uint32_t *out_total_bytes);
+bool    FlashFS_UnpinGame(const char *filename);
+int32_t FlashFS_ListPinnedGames(FlashFS_Entry_t *entries, uint32_t max_entries);
+
 /* End-to-end hardware persistence self-test (write, remount, CRC verify, KV, cleanup) */
 bool FlashFS_RunSelfTest(FlashFS_TestReport_t *report);
 

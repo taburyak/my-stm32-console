@@ -209,8 +209,8 @@ static void cmd_help(void)
         "  cat <file>             Print text file from SD (max 8 KB)\r\n"
         "  rx <file>              Receive file into SD via XMODEM-CRC/1K\r\n"
         "  df | mem               Detailed RAM, LVGL pool, heap, SD & FlashFS usage\r\n"
-        "  flash <info|format|ls|mkdir|cat|write|rm|mv|cp2flash|cp2sd|kv|test>\r\n"
-        "  run <app> / stop       Launch .bin/.c app or stop running app\r\n"
+        "  flash <info|format|ls|mkdir|cat|write|rm|mv|cp2flash|cp2sd|kv|games|pin|unpin|run|test>\r\n"
+        "  run <app> / stop       Launch .bin/.c app (SD or pinned W25Q) or stop\r\n"
         "  sysinfo / temp / shot  Diagnostics, temperatures, 320x240 screenshot\r\n"
         "  ui <home|widgets|media|office|notes|todo|calc|pomodoro|...>  Switch screen\r\n"
         "  snd [info|init|test [hz] [sec]|diff [on|off]]  VS1053 diagnostics\r\n"
@@ -594,6 +594,58 @@ static void cmd_df(void)
     }
 }
 
+static bool cli_resolve_flash_game(const char *name, char *out_path, size_t out_size)
+{
+    if (name == NULL || name[0] == '\0' || !FlashFS_IsMounted())
+    {
+        return false;
+    }
+
+    uint32_t sz     = 0UL;
+    bool     is_dir = false;
+    if (strchr(name, '/') != NULL)
+    {
+        snprintf(out_path, out_size, "%.95s", name);
+        return FlashFS_Stat(out_path, &sz, &is_dir) && !is_dir;
+    }
+
+    if (ends_with_ci(name, ".bin") || ends_with_ci(name, ".c"))
+    {
+        snprintf(out_path, out_size, "/games/%.80s", name);
+        return FlashFS_Stat(out_path, &sz, &is_dir) && !is_dir;
+    }
+
+    snprintf(out_path, out_size, "/games/%.76s.bin", name);
+    if (FlashFS_Stat(out_path, &sz, &is_dir) && !is_dir)
+    {
+        return true;
+    }
+
+    snprintf(out_path, out_size, "/games/%.78s.c", name);
+    return FlashFS_Stat(out_path, &sz, &is_dir) && !is_dir;
+}
+
+static bool cli_run_flash_game(const char *name)
+{
+    char fl_path[FLASH_FS_PATH_MAX];
+    if (!cli_resolve_flash_game(name, fl_path, sizeof(fl_path)))
+    {
+        return false;
+    }
+    bool ok = ends_with_ci(fl_path, ".c")
+              ? AppLoader_LoadAndRunScriptFromFlash(fl_path)
+              : AppLoader_LoadAndRunFromFlash(fl_path);
+    if (ok)
+    {
+        printf("Launched 'flash:%s'\r\n", fl_path);
+    }
+    else
+    {
+        printf("ERR: failed 'flash:%s': %s\r\n", fl_path, AppLoader_GetLastError());
+    }
+    return true;
+}
+
 static void cmd_run(const char *arg)
 {
     if (AppLoader_IsRunning())
@@ -601,16 +653,20 @@ static void cmd_run(const char *arg)
         cli_puts("ERR: app already running (use 'stop' first)\r\n");
         return;
     }
-    if (!SDCard_IsMounted())
-    {
-        cli_puts("ERR: SD card not mounted\r\n");
-        return;
-    }
 
     const char *p = skip_ws(arg);
     if (*p == '\0')
     {
         cli_puts("Usage: run <app_name_or_path>\r\n");
+        return;
+    }
+
+    if (!SDCard_IsMounted())
+    {
+        if (!cli_run_flash_game(p))
+        {
+            cli_puts("ERR: SD card not mounted and game not pinned on W25Q128\r\n");
+        }
         return;
     }
 
@@ -654,6 +710,11 @@ static void cmd_run(const char *arg)
                 snprintf(target, sizeof(target), "games/%.80s.c", p);
             }
         }
+    }
+
+    if (f_stat(target, &fno) != FR_OK && cli_run_flash_game(p))
+    {
+        return;
     }
 
     bool ok = ends_with_ci(target, ".c")
@@ -1720,6 +1781,117 @@ static void cmd_flash(const char *arg)
             cli_puts("Usage: flash kv <ls|get <key>|set <key> <val>|del <key>>\r\n");
         }
     }
+    else if (str_eq_ci(sub, "games"))
+    {
+        int32_t n = FlashFS_ListPinnedGames(s_flash_entries,
+                                            (uint32_t)(sizeof(s_flash_entries) / sizeof(s_flash_entries[0])));
+        if (n < 0)
+        {
+            printf("ERR: cannot list pinned games (lfs=%ld)\r\n", (long)n);
+            return;
+        }
+        printf("Pinned W25Q128 Games (%ld):\r\n", (long)n);
+        for (int32_t i = 0; i < n; i++)
+        {
+            const char *nm  = s_flash_entries[i].name;
+            const char *dot = strrchr(nm, '.');
+            bool        has_ico = false;
+            if (dot != NULL && dot != nm)
+            {
+                char ico[FLASH_FS_PATH_MAX];
+                snprintf(ico, sizeof(ico), "/games/%.*s.bmp", (int)(dot - nm), nm);
+                uint32_t isz = 0UL;
+                bool     idir = false;
+                has_ico = FlashFS_Stat(ico, &isz, &idir) && !idir;
+            }
+            printf("  %7lu B  %-24s %s\r\n",
+                   (unsigned long)s_flash_entries[i].size, nm, has_ico ? "[icon]" : "");
+        }
+    }
+    else if (str_eq_ci(sub, "pin"))
+    {
+        if (*p == '\0')
+        {
+            cli_puts("Usage: flash pin <game_name_or_file>\r\n");
+            return;
+        }
+        if (!SDCard_IsMounted())
+        {
+            cli_puts("ERR: SD card not mounted\r\n");
+            return;
+        }
+        char    fname[FLASH_FS_NAME_MAX];
+        char    sd_chk[FLASH_FS_PATH_MAX];
+        FILINFO fno;
+        if (ends_with_ci(p, ".bin") || ends_with_ci(p, ".c"))
+        {
+            snprintf(fname, sizeof(fname), "%.60s", p);
+        }
+        else
+        {
+            snprintf(fname, sizeof(fname), "%.56s.bin", p);
+            snprintf(sd_chk, sizeof(sd_chk), "games/%s", fname);
+            if (f_stat(sd_chk, &fno) != FR_OK)
+            {
+                snprintf(fname, sizeof(fname), "%.58s.c", p);
+            }
+        }
+        uint32_t bytes = 0UL;
+        if (FlashFS_PinGameFromSD(fname, &bytes))
+        {
+            printf("Pinned '%s' to W25Q128 (%lu B incl. icon/assets)\r\n", fname, (unsigned long)bytes);
+        }
+        else
+        {
+            printf("ERR: failed to pin 'SD:/games/%s'\r\n", fname);
+        }
+    }
+    else if (str_eq_ci(sub, "unpin"))
+    {
+        if (*p == '\0')
+        {
+            cli_puts("Usage: flash unpin <game_name_or_file>\r\n");
+            return;
+        }
+        char fname[FLASH_FS_NAME_MAX];
+        if (ends_with_ci(p, ".bin") || ends_with_ci(p, ".c"))
+        {
+            snprintf(fname, sizeof(fname), "%.60s", p);
+        }
+        else
+        {
+            snprintf(fname, sizeof(fname), "%.56s.bin", p);
+            if (!FlashFS_IsGamePinned(fname))
+            {
+                snprintf(fname, sizeof(fname), "%.58s.c", p);
+            }
+        }
+        if (FlashFS_UnpinGame(fname))
+        {
+            printf("Unpinned '%s' from W25Q128.\r\n", fname);
+        }
+        else
+        {
+            printf("ERR: '%s' is not pinned on W25Q128\r\n", fname);
+        }
+    }
+    else if (str_eq_ci(sub, "run"))
+    {
+        if (AppLoader_IsRunning())
+        {
+            cli_puts("ERR: app already running (use 'stop' first)\r\n");
+            return;
+        }
+        if (*p == '\0')
+        {
+            cli_puts("Usage: flash run <game_name_or_file>\r\n");
+            return;
+        }
+        if (!cli_run_flash_game(p))
+        {
+            printf("ERR: pinned game '%s' not found on W25Q128\r\n", p);
+        }
+    }
     else if (str_eq_ci(sub, "test"))
     {
         cli_puts("Running W25Q128 LittleFS 16 KB persistence + KV self-test...\r\n");
@@ -1731,7 +1903,7 @@ static void cmd_flash(const char *arg)
     {
         cli_puts("Usage: flash <info|format|ls [dir]|mkdir <dir>|cat <path>|write <path> <txt>|\r\n"
                  "              rm <path>|mv <old> <new>|cp2flash <sd> <fl>|cp2sd <fl> <sd>|\r\n"
-                 "              kv <ls|get|set|del>|test>\r\n");
+                 "              kv <ls|get|set|del>|games|pin <app>|unpin <app>|run <app>|test>\r\n");
     }
 }
 

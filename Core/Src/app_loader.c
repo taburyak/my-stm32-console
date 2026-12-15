@@ -10,6 +10,7 @@
 #include "beeper.h"
 #include "status_led.h"
 #include "sdcard_fatfs.h"
+#include "flash_fs.h"
 #include "XPT2046_touch.h"
 #include "cmsis_os2.h"
 #include "FreeRTOS.h"
@@ -355,6 +356,44 @@ bool AppLoader_LoadAndRun(const char *fatfs_path)
     return AppLoader_StartLoadedImage((uint32_t)fsize);
 }
 
+bool AppLoader_LoadAndRunFromFlash(const char *flash_path)
+{
+    if (s_app_running || flash_path == NULL || !FlashFS_IsMounted())
+    {
+        return false;
+    }
+
+    uint32_t fsize  = 0UL;
+    bool     is_dir = false;
+    if (!FlashFS_Stat(flash_path, &fsize, &is_dir) || is_dir)
+    {
+        s_last_error = "Cannot open flash app";
+        printf("[LOADER] Flash app not found: %s\r\n", flash_path);
+        return false;
+    }
+
+    if (fsize < sizeof(SDK_AppHeader_t) || fsize > APP_SANDBOX_MAX_SIZE)
+    {
+        s_last_error = "Bad image size";
+        printf("[LOADER] Invalid flash binary size: %lu bytes (max %u)\r\n",
+               (unsigned long)fsize, (unsigned int)APP_SANDBOX_MAX_SIZE);
+        return false;
+    }
+
+    AppLoader_ClearSandboxes();
+
+    uint8_t *dst = (uint8_t *)APP_SANDBOX_BASE_ADDR;
+    int32_t  rd  = FlashFS_ReadFile(flash_path, dst, fsize);
+    if (rd != (int32_t)fsize)
+    {
+        s_last_error = "Flash read error";
+        printf("[LOADER] Flash read error (%ld / %lu)\r\n", (long)rd, (unsigned long)fsize);
+        return false;
+    }
+
+    return AppLoader_StartLoadedImage(fsize);
+}
+
 static void AppLoader_SetAppNameFromPath(const char *path)
 {
     const char *base = path;
@@ -486,6 +525,43 @@ bool AppLoader_LoadAndRunScript(const char *fatfs_path)
 
     AppLoader_SetAppNameFromPath(clean_path);
     return AppLoader_StartLoadedScript((uint32_t)fsize);
+}
+
+bool AppLoader_LoadAndRunScriptFromFlash(const char *flash_path)
+{
+    if (s_app_running || flash_path == NULL || !FlashFS_IsMounted())
+    {
+        return false;
+    }
+
+    uint32_t fsize  = 0UL;
+    bool     is_dir = false;
+    if (!FlashFS_Stat(flash_path, &fsize, &is_dir) || is_dir)
+    {
+        s_last_error = "Cannot open flash script";
+        printf("[LOADER] Flash script not found: %s\r\n", flash_path);
+        return false;
+    }
+
+    if (fsize == 0UL || fsize >= SCRIPT_SOURCE_MAX_SIZE)
+    {
+        s_last_error = "Bad script size\n(max 64 KB)";
+        return false;
+    }
+
+    AppLoader_ClearSandboxes();
+
+    char   *dst = (char *)SCRIPT_SOURCE_BASE_ADDR;
+    int32_t rd  = FlashFS_ReadFile(flash_path, dst, fsize);
+    if (rd != (int32_t)fsize)
+    {
+        s_last_error = "Flash read error";
+        return false;
+    }
+    dst[fsize] = '\0';
+
+    AppLoader_SetAppNameFromPath(flash_path);
+    return AppLoader_StartLoadedScript(fsize);
 }
 
 const char *AppLoader_GetLastError(void)

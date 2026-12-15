@@ -21,6 +21,7 @@ _Static_assert((BOARD_FLASH_LFS_BLOCK_SIZE % 256UL) == 0UL,
 #define LFS_LOOKAHEAD_BYTES    64UL
 #define FLASH_FS_KV_DIR        "/kv"
 #define FLASH_FS_KV_TMP        "/kv/.tmp"
+#define FLASH_FS_GAMES_DIR     "/games"
 #define FLASH_FS_TEST_FILE     "/selftest.bin"
 #define FLASH_FS_TEST_BYTES    (16UL * 1024UL) /* Spans 4 x 4 KB sectors */
 #define FLASH_FS_TEST_KV_KEY   "_selftest_kv"
@@ -916,6 +917,323 @@ int32_t FlashFS_CopyToSD(const char *flash_path, const char *sd_path)
     flashfs_unlock_fs();
 
     return (ret < 0) ? ret : (int32_t)total;
+}
+
+/* ---- Pinned Games & Assets Library (/games/ on W25Q128 LittleFS) ---- */
+
+static bool flashfs_ends_with_ci(const char *s, const char *suffix)
+{
+    if (s == NULL || suffix == NULL)
+    {
+        return false;
+    }
+    size_t ls = strlen(s);
+    size_t lf = strlen(suffix);
+    if (ls < lf)
+    {
+        return false;
+    }
+    const char *p = s + (ls - lf);
+    for (size_t i = 0U; i < lf; i++)
+    {
+        char a = (p[i] >= 'A' && p[i] <= 'Z') ? (char)(p[i] + 32) : p[i];
+        char b = (suffix[i] >= 'A' && suffix[i] <= 'Z') ? (char)(suffix[i] + 32) : suffix[i];
+        if (a != b)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool flashfs_extract_base_name(const char *filename, char *base_out, size_t base_size)
+{
+    if (filename == NULL || filename[0] == '\0' || base_out == NULL || base_size < 2U)
+    {
+        return false;
+    }
+    if (strchr(filename, '/') != NULL || strchr(filename, '\\') != NULL)
+    {
+        return false;
+    }
+    const char *dot = strrchr(filename, '.');
+    if (dot == NULL || dot == filename)
+    {
+        return false;
+    }
+    size_t len = (size_t)(dot - filename);
+    if (len >= base_size)
+    {
+        return false;
+    }
+    memcpy(base_out, filename, len);
+    base_out[len] = '\0';
+    return true;
+}
+
+static void flashfs_remove_dir_recursive_locked(const char *dir_path)
+{
+    lfs_dir_t dir;
+    if (lfs_dir_open(&s_lfs, &dir, dir_path) < 0)
+    {
+        return;
+    }
+
+    /* Collect up to 32 children per pass and delete them (res: folders are 1-level) */
+    char child_names[16][FLASH_FS_NAME_MAX];
+    for (;;)
+    {
+        uint32_t        batch = 0UL;
+        struct lfs_info info;
+        while (batch < 16UL)
+        {
+            int res = lfs_dir_read(&s_lfs, &dir, &info);
+            if (res <= 0)
+            {
+                break;
+            }
+            if (strcmp(info.name, ".") == 0 || strcmp(info.name, "..") == 0)
+            {
+                continue;
+            }
+            snprintf(child_names[batch], sizeof(child_names[batch]), "%.*s",
+                     (int)(sizeof(child_names[batch]) - 1U), info.name);
+            batch++;
+        }
+        (void)lfs_dir_close(&s_lfs, &dir);
+
+        if (batch == 0UL)
+        {
+            break;
+        }
+        for (uint32_t i = 0UL; i < batch; i++)
+        {
+            char child_path[FLASH_FS_PATH_MAX];
+            snprintf(child_path, sizeof(child_path), "%.44s/%.48s", dir_path, child_names[i]);
+            (void)lfs_remove(&s_lfs, child_path);
+            (void)HAL_IWDG_Refresh(&hiwdg);
+        }
+        if (lfs_dir_open(&s_lfs, &dir, dir_path) < 0)
+        {
+            return;
+        }
+    }
+    (void)lfs_remove(&s_lfs, dir_path);
+}
+
+bool FlashFS_IsGamePinned(const char *filename)
+{
+    if (!s_mounted || filename == NULL || filename[0] == '\0' ||
+        strchr(filename, '/') != NULL || strchr(filename, '\\') != NULL)
+    {
+        return false;
+    }
+    char path[FLASH_FS_PATH_MAX];
+    snprintf(path, sizeof(path), "%s/%.63s", FLASH_FS_GAMES_DIR, filename);
+
+    uint32_t sz     = 0UL;
+    bool     is_dir = false;
+    return FlashFS_Stat(path, &sz, &is_dir) && !is_dir && (sz > 0UL);
+}
+
+bool FlashFS_PinGameFromSD(const char *filename, uint32_t *out_total_bytes)
+{
+    if (out_total_bytes != NULL)
+    {
+        *out_total_bytes = 0UL;
+    }
+    if (!s_mounted || !SDCard_IsMounted() || filename == NULL || filename[0] == '\0')
+    {
+        return false;
+    }
+    if (!flashfs_ends_with_ci(filename, ".bin") && !flashfs_ends_with_ci(filename, ".c"))
+    {
+        return false;
+    }
+
+    char base[FLASH_FS_NAME_MAX];
+    if (!flashfs_extract_base_name(filename, base, sizeof(base)))
+    {
+        return false;
+    }
+
+    if (!FlashFS_Mkdir(FLASH_FS_GAMES_DIR))
+    {
+        return false;
+    }
+
+    /* 1. Copy the main game binary (.bin) or C-script (.c) */
+    char sd_path[FLASH_FS_PATH_MAX];
+    char fl_path[FLASH_FS_PATH_MAX];
+    snprintf(sd_path, sizeof(sd_path), "games/%.63s", filename);
+    snprintf(fl_path, sizeof(fl_path), "%s/%.63s", FLASH_FS_GAMES_DIR, filename);
+
+    int32_t main_bytes = FlashFS_CopyFromSD(sd_path, fl_path);
+    if (main_bytes <= 0)
+    {
+        return false;
+    }
+    uint32_t total = (uint32_t)main_bytes;
+
+    /* 2. Copy optional 64x64 .bmp icon if present on SD */
+    static FILINFO s_pin_fno;
+    snprintf(sd_path, sizeof(sd_path), "games/%.56s.bmp", base);
+    if (f_stat(sd_path, &s_pin_fno) == FR_OK && ((s_pin_fno.fattrib & AM_DIR) == 0U))
+    {
+        snprintf(fl_path, sizeof(fl_path), "%s/%.56s.bmp", FLASH_FS_GAMES_DIR, base);
+        int32_t icon_bytes = FlashFS_CopyFromSD(sd_path, fl_path);
+        if (icon_bytes > 0)
+        {
+            total += (uint32_t)icon_bytes;
+        }
+    }
+
+    /* 3. Copy optional per-app res: asset directory SD:/games/<base>/ (1-level files) */
+    snprintf(sd_path, sizeof(sd_path), "games/%.56s", base);
+    if (f_stat(sd_path, &s_pin_fno) == FR_OK && ((s_pin_fno.fattrib & AM_DIR) != 0U))
+    {
+        static DIR s_pin_dir;
+        if (f_opendir(&s_pin_dir, sd_path) == FR_OK)
+        {
+            char fl_res_dir[FLASH_FS_PATH_MAX];
+            snprintf(fl_res_dir, sizeof(fl_res_dir), "%s/%.56s", FLASH_FS_GAMES_DIR, base);
+            if (FlashFS_Mkdir(fl_res_dir))
+            {
+                for (;;)
+                {
+                    FRESULT fres = f_readdir(&s_pin_dir, &s_pin_fno);
+                    if (fres != FR_OK || s_pin_fno.fname[0] == '\0')
+                    {
+                        break;
+                    }
+                    if ((s_pin_fno.fattrib & AM_DIR) != 0U)
+                    {
+                        continue;
+                    }
+                    char sd_asset[FLASH_FS_PATH_MAX];
+                    char fl_asset[FLASH_FS_PATH_MAX];
+                    snprintf(sd_asset, sizeof(sd_asset), "games/%.36s/%.44s", base, s_pin_fno.fname);
+                    snprintf(fl_asset, sizeof(fl_asset), "%s/%.36s/%.44s",
+                             FLASH_FS_GAMES_DIR, base, s_pin_fno.fname);
+                    int32_t ab = FlashFS_CopyFromSD(sd_asset, fl_asset);
+                    if (ab > 0)
+                    {
+                        total += (uint32_t)ab;
+                    }
+                    (void)HAL_IWDG_Refresh(&hiwdg);
+                }
+            }
+            (void)f_closedir(&s_pin_dir);
+        }
+    }
+
+    if (out_total_bytes != NULL)
+    {
+        *out_total_bytes = total;
+    }
+    return true;
+}
+
+bool FlashFS_UnpinGame(const char *filename)
+{
+    if (!s_mounted || filename == NULL || filename[0] == '\0')
+    {
+        return false;
+    }
+    char base[FLASH_FS_NAME_MAX];
+    if (!flashfs_extract_base_name(filename, base, sizeof(base)))
+    {
+        return false;
+    }
+
+    char path[FLASH_FS_PATH_MAX];
+    snprintf(path, sizeof(path), "%s/%.63s", FLASH_FS_GAMES_DIR, filename);
+    bool removed = FlashFS_Remove(path);
+
+    /* Remove optional icon only if neither <base>.bin nor <base>.c remains pinned */
+    char other_bin[FLASH_FS_PATH_MAX];
+    char other_scr[FLASH_FS_PATH_MAX];
+    snprintf(other_bin, sizeof(other_bin), "%.56s.bin", base);
+    snprintf(other_scr, sizeof(other_scr), "%.56s.c", base);
+    if (!FlashFS_IsGamePinned(other_bin) && !FlashFS_IsGamePinned(other_scr))
+    {
+        snprintf(path, sizeof(path), "%s/%.56s.bmp", FLASH_FS_GAMES_DIR, base);
+        (void)FlashFS_Remove(path);
+
+        snprintf(path, sizeof(path), "%s/%.56s", FLASH_FS_GAMES_DIR, base);
+        flashfs_lock_fs();
+        if (s_mounted)
+        {
+            flashfs_remove_dir_recursive_locked(path);
+        }
+        flashfs_unlock_fs();
+    }
+
+    return removed;
+}
+
+int32_t FlashFS_ListPinnedGames(FlashFS_Entry_t *entries, uint32_t max_entries)
+{
+    flashfs_lock_fs();
+    if (!s_mounted)
+    {
+        flashfs_unlock_fs();
+        return LFS_ERR_IO;
+    }
+
+    lfs_dir_t dir;
+    int err = lfs_dir_open(&s_lfs, &dir, FLASH_FS_GAMES_DIR);
+    if (err == LFS_ERR_NOENT)
+    {
+        flashfs_unlock_fs();
+        return 0; /* No pinned games directory yet */
+    }
+    if (err < 0)
+    {
+        flashfs_unlock_fs();
+        return (int32_t)err;
+    }
+
+    struct lfs_info info;
+    uint32_t        count = 0UL;
+    for (;;)
+    {
+        int res = lfs_dir_read(&s_lfs, &dir, &info);
+        if (res < 0)
+        {
+            (void)lfs_dir_close(&s_lfs, &dir);
+            flashfs_unlock_fs();
+            return (int32_t)res;
+        }
+        if (res == 0)
+        {
+            break;
+        }
+        if (info.type != LFS_TYPE_REG)
+        {
+            continue;
+        }
+        if (!flashfs_ends_with_ci(info.name, ".bin") && !flashfs_ends_with_ci(info.name, ".c"))
+        {
+            continue;
+        }
+        if (entries != NULL && count < max_entries)
+        {
+            snprintf(entries[count].name, sizeof(entries[count].name), "%.*s",
+                     (int)(sizeof(entries[count].name) - 1U), info.name);
+            entries[count].size   = (uint32_t)info.size;
+            entries[count].is_dir = false;
+            count++;
+        }
+        else if (entries == NULL)
+        {
+            count++;
+        }
+    }
+
+    (void)lfs_dir_close(&s_lfs, &dir);
+    flashfs_unlock_fs();
+    return (int32_t)count;
 }
 
 /* ---- End-to-End Hardware Persistence Self-Test ---- */

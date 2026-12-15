@@ -8,6 +8,7 @@
 #include "ccmram.h"
 #include "esp_companion.h"
 #include "fatfs.h"
+#include "flash_fs.h"
 #include "memory_map.h"
 #include "sdcard_fatfs.h"
 #include "temp_sensor.h"
@@ -281,6 +282,100 @@ bool UI_LoadBmpToBuffer(const char *fatfs_path, uint16_t *dst_fb, int32_t max_w,
     out_dsc->data_size          = (uint32_t)(dst_w * dst_h * 2);
     out_dsc->data               = (const uint8_t *)dst_fb;
 
+    return true;
+}
+
+bool UI_LoadBmpFromFlashToBuffer(const char *flash_path, uint16_t *dst_fb, int32_t max_w, int32_t max_h,
+                                 lv_img_dsc_t *out_dsc)
+{
+    if (flash_path == NULL || dst_fb == NULL || out_dsc == NULL ||
+        !FlashFS_IsMounted() || AppLoader_IsRunning())
+    {
+        return false;
+    }
+
+    uint32_t fsize  = 0UL;
+    bool     is_dir = false;
+    if (!FlashFS_Stat(flash_path, &fsize, &is_dir) || is_dir || fsize < 54UL || fsize > 65536UL)
+    {
+        return false;
+    }
+
+    /* Menu-only temporary decode buffer in unused App External SRAM (512 KB, cleared on app launch) */
+    uint8_t *bmp = (uint8_t *)MM_EXT_APP_BASE;
+    if (FlashFS_ReadFile(flash_path, bmp, fsize) != (int32_t)fsize)
+    {
+        return false;
+    }
+    if (bmp[0] != 'B' || bmp[1] != 'M')
+    {
+        return false;
+    }
+
+    uint32_t data_offset = (uint32_t)bmp[10] | ((uint32_t)bmp[11] << 8) |
+                           ((uint32_t)bmp[12] << 16) | ((uint32_t)bmp[13] << 24);
+    int32_t  src_w       = (int32_t)((uint32_t)bmp[18] | ((uint32_t)bmp[19] << 8) |
+                                     ((uint32_t)bmp[20] << 16) | ((uint32_t)bmp[21] << 24));
+    int32_t  src_h       = (int32_t)((uint32_t)bmp[22] | ((uint32_t)bmp[23] << 8) |
+                                     ((uint32_t)bmp[24] << 16) | ((uint32_t)bmp[25] << 24));
+    uint16_t bpp         = (uint16_t)((uint16_t)bmp[28] | ((uint16_t)bmp[29] << 8));
+
+    bool top_down = false;
+    if (src_h < 0)
+    {
+        src_h    = -src_h;
+        top_down = true;
+    }
+
+    if (src_w <= 0 || src_w > 320 || src_h <= 0 || src_h > 240 || (bpp != 24U && bpp != 16U && bpp != 32U))
+    {
+        return false;
+    }
+
+    uint32_t row_bytes = ((uint32_t)src_w * (bpp / 8U) + 3U) & ~3U;
+    if (data_offset + (uint32_t)src_h * row_bytes > fsize)
+    {
+        return false;
+    }
+
+    int32_t dst_w = (src_w > max_w) ? max_w : src_w;
+    int32_t dst_h = (src_h > max_h) ? max_h : src_h;
+
+    for (int32_t dy = 0; dy < dst_h; dy++)
+    {
+        int32_t        sy       = (dy * src_h) / dst_h;
+        int32_t        file_row = top_down ? sy : (src_h - 1 - sy);
+        const uint8_t *src_row  = &bmp[data_offset + (uint32_t)file_row * row_bytes];
+        uint16_t      *dst_row  = &dst_fb[dy * dst_w];
+
+        if (bpp == 24U || bpp == 32U)
+        {
+            uint8_t step = (uint8_t)(bpp / 8U);
+            for (int32_t dx = 0; dx < dst_w; dx++)
+            {
+                int32_t    sx = (dx * src_w) / dst_w;
+                lv_color_t c  = lv_color_make(src_row[sx * step + 2], src_row[sx * step + 1], src_row[sx * step + 0]);
+                dst_row[dx]   = c.full;
+            }
+        }
+        else if (bpp == 16U)
+        {
+            const uint16_t *src16 = (const uint16_t *)src_row;
+            for (int32_t dx = 0; dx < dst_w; dx++)
+            {
+                int32_t sx  = (dx * src_w) / dst_w;
+                dst_row[dx] = src16[sx];
+            }
+        }
+    }
+
+    memset(out_dsc, 0, sizeof(lv_img_dsc_t));
+    out_dsc->header.always_zero = 0;
+    out_dsc->header.w           = (uint32_t)dst_w;
+    out_dsc->header.h           = (uint32_t)dst_h;
+    out_dsc->header.cf          = LV_IMG_CF_TRUE_COLOR;
+    out_dsc->data_size          = (uint32_t)(dst_w * dst_h * 2);
+    out_dsc->data               = (const uint8_t *)dst_fb;
     return true;
 }
 

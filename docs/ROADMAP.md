@@ -47,15 +47,25 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned.
 ## Next
 
 - [x] Office screen (`Core/Src/ui_office.c`, 4th Home page): 4-tile workspace with **Notes** (`SD:/office/notes/*.txt`, 8 KB `MM_EXT_TEXT_PREVIEW` editor + touch/USB keyboard), **Todo** (`SD:/office/todo.txt` Markdown checklist with All/Open/Done filters), **Calculator** (DEC + HEX programmer mode with live DEC/HEX/BIN16 conversion and bitwise ops), and **Pomodoro** (25m/5m/15m Focus & Break timer with speaker/buzzer completion chime + ESP32-C6 Game HUD/RGB LED); CLI `ui office|notes|todo|calc|pomodoro`.
-- [ ] Pinned W25Q128 Games & Assets Library (`16 MB SPI Flash`, SD-independent) -- postponed:
-  - Current Games Hub remains SD-based: built-in games plus `.bin` / `.c` files and optional BMP icons from `SD:/games`.
-  - Initial pinning prototype did not appear in the Hub and caused a system reset/lost USB keyboard on one game, so all pin action and startup paths are disabled.
-  - Before re-enabling, validate catalog persistence, non-overlapping W25Q regions, shared external-SRAM buffers, SPI write/erase timing, and failure recovery independently of Games UI.
+- [x] **Pinned W25Q128 Games & Assets Library** (`15 MB LittleFS` on `W25Q128`, SD-independent):
+  - Built on verified LittleFS (`Core/Src/flash_fs.c`, `_W25QXX_DEBUG 0`, SPI1 bus mutex shared with `app_storage.c`, strict non-overlapping partition `0x00000000..0x00EFFFFF`).
+  - `FlashFS_PinGameFromSD` / `FlashFS_UnpinGame` / `FlashFS_ListPinnedGames` pin `.bin` native apps and `.c` C-Scripts together with their 64×64 `.bmp` icons and optional `res:` asset folders into `Flash:/games/`.
+  - `AppLoader_LoadAndRunFromFlash` / `AppLoader_LoadAndRunScriptFromFlash` + `UI_LoadBmpFromFlashToBuffer` launch pinned apps & decode icons directly from W25Q128 even with no SD card inserted.
+  - Games UI (`Core/Src/ui_games.c`) deduplicates pinned Flash tiles (green `FL` badge) with SD `/games`, adds on-device Pin/Unpin via long-press or the **Pin W25Q** mode tile, and CLI adds `flash games|pin|unpin|run` (plus automatic Flash fallback in `run <app>`). Verified on hardware across cold MCU reset.
 - [x] UART3 OTA baud negotiation: keep interactive CLI/debug at `115200`, request a temporary `230400` XMODEM mode with an explicit PC/console handshake, and restore `115200` after success, timeout, or failure.
 - [~] Architecture portability & hardware-capability revision:
   - [x] Phase 1 — audit, warning-free hygiene, product config & UI modularization: consolidated board constants/EEPROM offsets/SD paths/compile flags into `Core/Inc/board_config.h`, added runtime hardware capability discovery (`Core/Inc/board_caps.h`, `Core/Src/board_caps.c`, exposed via CLI `sysinfo`), decomposed monolithic `Core/Src/ui_manager.c` (6.6k LOC) into focused screen modules (`ui_manager.c`, `ui_files.c`, `ui_games.c`, `ui_media.c`, `ui_widgets.c`, `ui_settings.c` + `ui_internal.h`), fixed remaining compiler warnings, and synced `PROJECT_REFERENCE.md` / `README.md` / `ROADMAP_ESP32_C6.md`.
   - [ ] Phase 2 — separate board support from portable OS/services/apps: move MCU/HAL-specific code, pin maps, memory layout, DMA constraints, clock/peripheral setup, and BSP calls behind `board/` or `bsp/` adapters with explicit degradable peripheral contracts.
   - [ ] Phase 3 — produce an MCU migration guide with required adapter APIs and validation checklist for display init/window drawing, UART debug/CLI, block storage, input polling/events, RTC/time, audio, companion link, and firmware update.
+- [ ] **Context-Aware Screensaver & Dual-Screen ESP32-C6 Idle Modes**:
+  - Define an explicit screensaver policy matrix based on active screen & running activity:
+    - **Suppress screensaver** during active live views: **Audio Visualizer** (while Music or Radio is playing), **Timer** (active stopwatch/countdown), **Pomodoro** (active focus/break session), **SpeedTest** (while running), and active SDK/C-Script apps.
+    - **Trigger normal Weather/Clock screensaver** on passive screens (Home, Files, Settings, SysInfo, Notes/Todo/Calc, Calendar, or paused/stopped Media).
+    - Optional user setting (`Screensaver Mode: Auto / Dual-Screen / Classic`) to control whether an active ESP32-C6 takes over secondary standby visuals vs. STM32 dimming/screensaver.
+  - **ESP32-C6 Companion Audio & Idle Visuals** (offloaded to ESP32-C6's 172×320 ST7789 + WS2812 RGB LED):
+    - **Internet Radio (live stream already on ESP32-C6)**: compute real-time spectrum/VU energy locally on the incoming HTTP stream inside ESP32-C6 and render dedicated ST7789 animations (neon spectrum bars, reactive waveform/retro effects, station marquee, and music-synced WS2812 LED) with zero extra `USART6` bandwidth.
+    - **SD Music Player (stream decoded on STM32)**: render self-driven ESP32-C6 animations (e.g., spinning cassette/vinyl, ambient equalizer wave, scrolling track/artist + progress) driven by existing `STM32:AUD` metadata, plus an optional ultra-lightweight `STM32:VU,<l>,<r>` (~5–10 Hz) peak packet so SD playback can also pulse real VU levels & WS2812 LED without loading the bus.
+    - **Timer / Pomodoro active**: keep ESP32-C6 persistent HUD (`GHUD`) active alongside the non-dimmed STM32 screen.
 
 ## Later
 

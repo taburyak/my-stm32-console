@@ -53,6 +53,8 @@ void UI_ApplyCurrentTheme(void);
 void UI_SettingsSaveToEEPROM(void);
 bool UI_LoadBmpToBuffer(const char *fatfs_path, uint16_t *dst_fb, int32_t max_w, int32_t max_h,
                         lv_img_dsc_t *out_dsc);
+bool UI_LoadBmpFromFlashToBuffer(const char *flash_path, uint16_t *dst_fb, int32_t max_w, int32_t max_h,
+                                 lv_img_dsc_t *out_dsc);
 bool UI_EndsWithIgnoreCase(const char *str, const char *suffix);
 bool UI_SetImageFromSD(lv_obj_t *img_obj, const char *fatfs_path);
 bool UI_WallpaperSaveConfig(const char *path);

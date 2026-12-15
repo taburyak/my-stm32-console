@@ -232,10 +232,11 @@ python tools/img2rgb565.py art.png -o sdk_apps/my_game.bmp --icon --dither
 - ESP32-C6 Companion (ST7789 3-page HUD + Game HUD + WS2812, Wi-Fi 6, SNTP RTC sync, Open-Meteo Weather, Idle Screensaver, Web Studio SPA with editor/autocomplete/gamepad/screenshot/audio remote/OTA).
 - 4-page swipeable Home Dashboard (`Launcher`, `Widgets` [Weather/Calendar/SpeedTest/Timer], `Media` [Music/Radio/Sound/Visualizer], `Office` [Notes/Todo/Calculator/Pomodoro]).
 - W25Q128 15 MB LittleFS filesystem + atomic `/kv` Key-Value store + `SD ↔ Flash` copy bridge (`Core/Src/flash_fs.c`, CLI `flash ...`, strictly isolated from the 1 MB SDK Flash partition).
+- Pinned W25Q128 Games & Assets Library (`Flash:/games/*.bin`, `.c`, `.bmp`, `res:` assets): SD-independent launch (`AppLoader_LoadAndRunFromFlash` / `LoadAndRunScriptFromFlash`), on-device Pin/Unpin (`Pin W25Q` mode + long-press, `FL` tile badge), and CLI `flash games|pin|unpin|run`.
 
 ### Next Priorities
 - [~] **Architecture portability & hardware-capability revision**: Phase 1 done (`board_config.h`, `board_caps.h/.c`, UI split into modular `ui_*.c`, zero-warning build, synced docs); next: Phase 2 (`bsp/` adapters) & Phase 3 (MCU migration guide).
-- [ ] **Pinned W25Q128 Games & Assets Library** (now unblocked by verified LittleFS/W25Q stability & `_W25QXX_DEBUG 0` timing fix).
+- [ ] **Context-Aware Screensaver & Dual-Screen ESP32-C6 Idle Modes**: suppress screensaver during active Visualizer/Timer/Pomodoro/SpeedTest; offload Radio live spectrum/effects & SD Music animated visuals + WS2812 sync to ESP32-C6 ST7789 (see `docs/ROADMAP.md`).
 
 ### Later / Engineering Hygiene
 - [ ] **VS1053 extras**: VLSI patch package (FLAC + fixes), voice recorder.
