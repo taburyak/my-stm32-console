@@ -129,6 +129,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/ui_media.c
     Core/Src/ui_widgets.c
     Core/Src/ui_settings.c
+    Core/Src/ui_office.c
     Core/Src/app_loader.c
     Core/Src/app_files.c
     Core/Src/app_storage.c
@@ -172,6 +173,7 @@ set(CONSOLE_OWNED_SOURCES
     Core/Src/ui_media.c
     Core/Src/ui_widgets.c
     Core/Src/ui_settings.c
+    Core/Src/ui_office.c
     Core/Src/usb_host_manager.c
     Libs/lvgl_port/lv_port_console.c
     Libs/ILI9341/src/ili9341_simple.c

@@ -72,9 +72,11 @@ static lv_obj_t *s_home_tv         = NULL;
 static lv_obj_t *s_home_tile0      = NULL;
 static lv_obj_t *s_home_tile1      = NULL;
 static lv_obj_t *s_home_tile2      = NULL;
+static lv_obj_t *s_home_tile3      = NULL;
 static lv_obj_t *s_home_p0_btns[5] = {NULL};
 static lv_obj_t *s_home_p1_btns[6] = {NULL};
 static lv_obj_t *s_home_p2_btns[6] = {NULL};
+static lv_obj_t *s_home_p3_btns[5] = {NULL};
 static uint32_t  s_home_media_seq  = 0U;
 static uint32_t  s_last_wth_tick   = 0U;
 static uint32_t  s_last_spd_tick   = 0U;
@@ -166,7 +168,7 @@ uint8_t UIManager_GetThemeId(void)
 
 void UIManager_SetHomePage(uint8_t col)
 {
-    g_ui_home_active_col = (col < 3U) ? col : 0U;
+    g_ui_home_active_col = (col < 4U) ? col : 0U;
 }
 
 void UIManager_SetThemeId(uint8_t id)
@@ -695,6 +697,7 @@ void UIManager_Update(void)
     UI_Widgets_TimerUpdate();
     UI_Media_MusicUpdate();
     UI_Media_RadioUpdate();
+    UI_Office_Update();
     if (g_ui_current_screen == UI_SCREEN_HOME && g_ui_home_active_col == 2U && g_ui_pending_screen < 0 &&
         AudioPlayer_GetTrackSeq() != s_home_media_seq)
     {
@@ -811,7 +814,8 @@ void UIManager_ShowScreen(UI_Screen_t screen)
     if (g_ui_workspace == NULL) return;
 
     UI_Screen_t previous_screen = g_ui_current_screen;
-    if (previous_screen == UI_SCREEN_TIMER && screen != UI_SCREEN_TIMER)
+    if ((previous_screen == UI_SCREEN_TIMER && screen != UI_SCREEN_TIMER) ||
+        (previous_screen == UI_SCREEN_POMODORO && screen != UI_SCREEN_POMODORO))
     {
         (void)ESPCompanion_HudRestore();
     }
@@ -821,9 +825,11 @@ void UIManager_ShowScreen(UI_Screen_t screen)
     s_home_tile0        = NULL;
     s_home_tile1        = NULL;
     s_home_tile2        = NULL;
+    s_home_tile3        = NULL;
     memset(s_home_p0_btns, 0, sizeof(s_home_p0_btns));
     memset(s_home_p1_btns, 0, sizeof(s_home_p1_btns));
     memset(s_home_p2_btns, 0, sizeof(s_home_p2_btns));
+    memset(s_home_p3_btns, 0, sizeof(s_home_p3_btns));
     s_ss_lbl_clock      = NULL;
     s_ss_lbl_date       = NULL;
     s_ss_lbl_temps      = NULL;
@@ -834,6 +840,7 @@ void UIManager_ShowScreen(UI_Screen_t screen)
     UI_Media_ResetPointers();
     UI_Widgets_ResetPointers();
     UI_Settings_ResetPointers();
+    UI_Office_ResetPointers();
 
     if (screen == UI_SCREEN_SOUND && previous_screen != UI_SCREEN_SOUND)
     {
@@ -920,6 +927,26 @@ void UIManager_ShowScreen(UI_Screen_t screen)
             UI_Media_BuildRadioScreen();
             break;
 
+        case UI_SCREEN_NOTES:
+            lv_label_set_text(g_ui_screen_title, "Notes");
+            UI_Office_BuildNotesScreen();
+            break;
+
+        case UI_SCREEN_TODO:
+            lv_label_set_text(g_ui_screen_title, "Todo List");
+            UI_Office_BuildTodoScreen();
+            break;
+
+        case UI_SCREEN_CALC:
+            lv_label_set_text(g_ui_screen_title, "Calculator");
+            UI_Office_BuildCalcScreen();
+            break;
+
+        case UI_SCREEN_POMODORO:
+            lv_label_set_text(g_ui_screen_title, "Pomodoro");
+            UI_Office_BuildPomodoroScreen();
+            break;
+
         default:
             Build_Home_Screen();
             break;
@@ -929,8 +956,8 @@ void UIManager_ShowScreen(UI_Screen_t screen)
 
 static const char *Home_PageTitle(uint8_t col)
 {
-    static const char *const s_titles[3] = { "STM32 OS", "Widgets", "Media" };
-    return s_titles[(col < 3U) ? col : 0U];
+    static const char *const s_titles[4] = { "STM32 OS", "Widgets", "Media", "Office" };
+    return s_titles[(col < 4U) ? col : 0U];
 }
 
 static void Sync_Home_Group_To_Active_Page(void)
@@ -954,6 +981,11 @@ static void Sync_Home_Group_To_Active_Page(void)
     {
         btns  = s_home_p2_btns;
         count = sizeof(s_home_p2_btns) / sizeof(s_home_p2_btns[0]);
+    }
+    else if (g_ui_home_active_col == 3U)
+    {
+        btns  = s_home_p3_btns;
+        count = sizeof(s_home_p3_btns) / sizeof(s_home_p3_btns[0]);
     }
     for (uint32_t i = 0U; i < count; i++)
     {
@@ -980,7 +1012,9 @@ static void home_tileview_changed_cb(lv_event_t * e)
 {
     lv_obj_t * tv = lv_event_get_target(e);
     lv_obj_t * act = lv_tileview_get_tile_act(tv);
-    uint8_t new_col = (act == s_home_tile1) ? 1U : ((act == s_home_tile2) ? 2U : 0U);
+    uint8_t new_col = (act == s_home_tile1) ? 1U
+                    : ((act == s_home_tile2) ? 2U
+                    : ((act == s_home_tile3) ? 3U : 0U));
     if (new_col != g_ui_home_active_col)
     {
         g_ui_home_active_col = new_col;
@@ -1184,7 +1218,46 @@ static void Build_Media_Page(lv_obj_t *tile)
     lv_label_set_text(x_lbl, "#90A4AE " LV_SYMBOL_PLUS " More#\n#607D8B Recorder#\n#607D8B Coming soon#");
     Home_MakeTilePlaceholder(x_btn);
 
-    s_home_p2_btns[3] = Home_CreateNavBtn(tile, 92, LV_SYMBOL_LEFT " . . o  Widgets", 0xFF40FFU, 1U);
+    s_home_p2_btns[3] = Home_CreateNavBtn(tile, 16,  LV_SYMBOL_LEFT " Widgets", 0x00E5FFU, 1U);
+    s_home_p2_btns[4] = Home_CreateNavBtn(tile, 168, ". . o .  Office " LV_SYMBOL_RIGHT, 0xFFD600U, 3U);
+}
+
+static void Build_Office_Page(lv_obj_t *tile)
+{
+    char summary[96];
+
+    /* Tile [0] Top-Left: Notes */
+    lv_obj_t *n_btn = Create_Desktop_Shortcut(tile, 16, 10, LV_SYMBOL_EDIT, "Notes", 0x00E5FFU, UI_SCREEN_NOTES);
+    lv_obj_t *n_lbl = lv_obj_get_child(n_btn, 0);
+    lv_label_set_recolor(n_lbl, true);
+    UI_Office_FormatNotesTile(summary, sizeof(summary));
+    lv_label_set_text(n_lbl, summary);
+    s_home_p3_btns[0] = n_btn;
+
+    /* Tile [1] Top-Right: Todo Checklist */
+    lv_obj_t *t_btn = Create_Desktop_Shortcut(tile, 168, 10, LV_SYMBOL_OK, "Todo", 0x00FF66U, UI_SCREEN_TODO);
+    lv_obj_t *t_lbl = lv_obj_get_child(t_btn, 0);
+    lv_label_set_recolor(t_lbl, true);
+    UI_Office_FormatTodoTile(summary, sizeof(summary));
+    lv_label_set_text(t_lbl, summary);
+    s_home_p3_btns[1] = t_btn;
+
+    /* Tile [2] Bottom-Left: Programmer / Standard Calculator */
+    lv_obj_t *c_btn = Create_Desktop_Shortcut(tile, 16, 102, LV_SYMBOL_KEYBOARD, "Calc", 0xFFAE00U, UI_SCREEN_CALC);
+    lv_obj_t *c_lbl = lv_obj_get_child(c_btn, 0);
+    lv_label_set_recolor(c_lbl, true);
+    lv_label_set_text(c_lbl, "#FFAE00 " LV_SYMBOL_KEYBOARD " Calc#\n#FFFFFF DEC / HEX#\n#90A4AE + BIN view#");
+    s_home_p3_btns[2] = c_btn;
+
+    /* Tile [3] Bottom-Right: Pomodoro Focus Timer */
+    lv_obj_t *p_btn = Create_Desktop_Shortcut(tile, 168, 102, LV_SYMBOL_BELL, "Pomodoro", 0xFF40FFU, UI_SCREEN_POMODORO);
+    lv_obj_t *p_lbl = lv_obj_get_child(p_btn, 0);
+    lv_label_set_recolor(p_lbl, true);
+    UI_Office_FormatPomodoroTile(summary, sizeof(summary));
+    lv_label_set_text(p_lbl, summary);
+    s_home_p3_btns[3] = p_btn;
+
+    s_home_p3_btns[4] = Home_CreateNavBtn(tile, 92, LV_SYMBOL_LEFT " . . . o  Media", 0xFF40FFU, 2U);
 }
 
 static void Build_Home_Screen(void)
@@ -1207,7 +1280,7 @@ static void Build_Home_Screen(void)
         }
     }
 
-    /* Create horizontal 3-page swipeable Tileview (Launcher / Widgets / Media) */
+    /* Create horizontal 4-page swipeable Tileview (Launcher / Widgets / Media / Office) */
     s_home_tv = lv_tileview_create(g_ui_workspace);
     lv_obj_set_size(s_home_tv, 320, 216);
     lv_obj_set_pos(s_home_tv, 0, 0);
@@ -1217,17 +1290,19 @@ static void Build_Home_Screen(void)
 
     s_home_tile0 = lv_tileview_add_tile(s_home_tv, 0, 0, LV_DIR_RIGHT);
     s_home_tile1 = lv_tileview_add_tile(s_home_tv, 1, 0, LV_DIR_LEFT | LV_DIR_RIGHT);
-    s_home_tile2 = lv_tileview_add_tile(s_home_tv, 2, 0, LV_DIR_LEFT);
+    s_home_tile2 = lv_tileview_add_tile(s_home_tv, 2, 0, LV_DIR_LEFT | LV_DIR_RIGHT);
+    s_home_tile3 = lv_tileview_add_tile(s_home_tv, 3, 0, LV_DIR_LEFT);
     lv_obj_set_style_bg_opa(s_home_tile0, LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_opa(s_home_tile1, LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_opa(s_home_tile2, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(s_home_tile3, LV_OPA_TRANSP, 0);
 
     /* ---- Page 1 (Tile 0): 4 Main Launcher Shortcuts ---- */
     s_home_p0_btns[0] = Create_Desktop_Shortcut(s_home_tile0, 16,  10, LV_SYMBOL_DIRECTORY, "SD Files",    0x00E5FF, UI_SCREEN_FILES);
     s_home_p0_btns[1] = Create_Desktop_Shortcut(s_home_tile0, 168, 10, LV_SYMBOL_PLAY,      "Games",       0x00FF66, UI_SCREEN_GAMES);
     s_home_p0_btns[2] = Create_Desktop_Shortcut(s_home_tile0, 16,  102, LV_SYMBOL_SETTINGS, "Settings",    0xFFAE00, UI_SCREEN_SETTINGS);
     s_home_p0_btns[3] = Create_Desktop_Shortcut(s_home_tile0, 168, 102, LV_SYMBOL_LIST,     "System Info", 0xB388FF, UI_SCREEN_SYSINFO);
-    s_home_p0_btns[4] = Home_CreateNavBtn(s_home_tile0, 92, "Widgets  o . . " LV_SYMBOL_RIGHT, 0x00E5FFU, 1U);
+    s_home_p0_btns[4] = Home_CreateNavBtn(s_home_tile0, 92, "Widgets  o . . . " LV_SYMBOL_RIGHT, 0x00E5FFU, 1U);
 
     /* ---- Page 2 (Tile 1): Standardized 2x2 4-Tile Widgets Grid ---- */
     const ESP_WeatherInfo_t   *wth = ESPCompanion_GetWeather();
@@ -1327,9 +1402,10 @@ static void Build_Home_Screen(void)
 
     /* Page 2 has neighbours on both sides: two half-width nav buttons under the tile columns */
     s_home_p1_btns[4] = Home_CreateNavBtn(s_home_tile1, 16, LV_SYMBOL_LEFT " Launcher", 0x00FF66U, 0U);
-    s_home_p1_btns[5] = Home_CreateNavBtn(s_home_tile1, 168, ". o .  Media " LV_SYMBOL_RIGHT, 0xFF40FFU, 2U);
+    s_home_p1_btns[5] = Home_CreateNavBtn(s_home_tile1, 168, ". o . .  Media " LV_SYMBOL_RIGHT, 0xFF40FFU, 2U);
 
     Build_Media_Page(s_home_tile2);
+    Build_Office_Page(s_home_tile3);
 
     if (g_ui_home_active_col != 0U)
     {

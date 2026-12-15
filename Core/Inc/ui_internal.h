@@ -103,6 +103,17 @@ void UI_Settings_BuildSettingsScreen(void);
 void UI_Settings_BuildWifiScreen(void);
 void UI_Settings_BuildSysInfoScreen(void);
 
+/* ---- Module: ui_office.c (Notes, Todo, Calculator, Pomodoro) ---- */
+void UI_Office_ResetPointers(void);
+void UI_Office_Update(void);
+void UI_Office_BuildNotesScreen(void);
+void UI_Office_BuildTodoScreen(void);
+void UI_Office_BuildCalcScreen(void);
+void UI_Office_BuildPomodoroScreen(void);
+void UI_Office_FormatNotesTile(char *out, size_t out_size);
+void UI_Office_FormatTodoTile(char *out, size_t out_size);
+void UI_Office_FormatPomodoroTile(char *out, size_t out_size);
+
 #ifdef __cplusplus
 }
 #endif

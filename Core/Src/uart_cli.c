@@ -210,7 +210,7 @@ static void cmd_help(void)
         "  df | mem               Detailed RAM, LVGL pool, heap & SD usage\r\n"
         "  run <app> / stop       Launch .bin/.c app or stop running app\r\n"
         "  sysinfo / temp / shot  Diagnostics, temperatures, 320x240 screenshot\r\n"
-        "  ui <home|widgets|media|music|sound|settings|files|games>  Switch console screen\r\n"
+        "  ui <home|widgets|media|office|notes|todo|calc|pomodoro|...>  Switch screen\r\n"
         "  snd [info|init|test [hz] [sec]|diff [on|off]]  VS1053 diagnostics\r\n"
         "  snd vol [0-100] | bass [0-15] | treble [-8..7] | sys [off|buzzer|speaker]  Saved\r\n"
         "  snd play <file> | stop | pause | next | prev | mode [cycle] | status   SD player\r\n"
@@ -1152,10 +1152,12 @@ static void cmd_ui(const char *arg)
 {
     static const struct { const char *name; UI_Screen_t screen; uint8_t page; } s_ui_map[] = {
         { "home", UI_SCREEN_HOME, 0U },       { "widgets", UI_SCREEN_HOME, 1U },
-        { "media", UI_SCREEN_HOME, 2U },      { "music", UI_SCREEN_MUSIC, 0U },
-        { "radio", UI_SCREEN_RADIO, 0U },     { "sound", UI_SCREEN_SOUND, 0U },
-        { "settings", UI_SCREEN_SETTINGS, 0U }, { "files", UI_SCREEN_FILES, 0U },
-        { "games", UI_SCREEN_GAMES, 0U },
+        { "media", UI_SCREEN_HOME, 2U },      { "office", UI_SCREEN_HOME, 3U },
+        { "music", UI_SCREEN_MUSIC, 0U },     { "radio", UI_SCREEN_RADIO, 0U },
+        { "sound", UI_SCREEN_SOUND, 0U },     { "settings", UI_SCREEN_SETTINGS, 0U },
+        { "files", UI_SCREEN_FILES, 0U },     { "games", UI_SCREEN_GAMES, 0U },
+        { "notes", UI_SCREEN_NOTES, 0U },     { "todo", UI_SCREEN_TODO, 0U },
+        { "calc", UI_SCREEN_CALC, 0U },       { "pomodoro", UI_SCREEN_POMODORO, 0U },
     };
     const char *name = skip_ws(arg);
     for (uint32_t i = 0U; i < sizeof(s_ui_map) / sizeof(s_ui_map[0]); i++)
@@ -1172,7 +1174,7 @@ static void cmd_ui(const char *arg)
             return;
         }
     }
-    cli_puts("Usage: ui <home|widgets|media|music|radio|sound|settings|files|games>\r\n");
+    cli_puts("Usage: ui <home|widgets|media|office|music|radio|sound|settings|files|games|notes|todo|calc|pomodoro>\r\n");
 }
 
 static void cmd_snd(const char *arg)

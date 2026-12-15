@@ -27,7 +27,11 @@ typedef enum {
     UI_SCREEN_SCREENSAVER,   /* Idle Desk Clock & Weather / Sensor Station */
     UI_SCREEN_SOUND,         /* Volume, bass/treble and system sound routing */
     UI_SCREEN_MUSIC,         /* Music player: now playing, folder playlist, transport controls */
-    UI_SCREEN_RADIO          /* Internet radio: station list from SD:/system/radio.cfg + streaming */
+    UI_SCREEN_RADIO,         /* Internet radio: station list from SD:/system/radio.cfg + streaming */
+    UI_SCREEN_NOTES,         /* Office: quick notes stored in SD:/office/notes (.txt) */
+    UI_SCREEN_TODO,          /* Office: checklist stored in SD:/office/todo.txt */
+    UI_SCREEN_CALC,          /* Office: standard + programmer (DEC/HEX/BIN) calculator */
+    UI_SCREEN_POMODORO       /* Office: 25/5/15 min Focus & Break timer with speaker/LED alert */
 } UI_Screen_t;
 
 /**
@@ -47,7 +51,7 @@ void UIManager_Update(void);
  */
 void UIManager_ShowScreen(UI_Screen_t screen);
 
-/** @brief Select the Home page shown by the next UI_SCREEN_HOME build: 0 Launcher, 1 Widgets, 2 Media. */
+/** @brief Select the Home page shown by the next UI_SCREEN_HOME build: 0 Launcher, 1 Widgets, 2 Media, 3 Office. */
 void UIManager_SetHomePage(uint8_t col);
 
 /**

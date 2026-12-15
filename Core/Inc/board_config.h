@@ -45,6 +45,9 @@
 #define BOARD_SD_WIFI_CFG           "system/wifi.cfg"
 #define BOARD_SD_RADIO_CFG          "system/radio.cfg"
 #define BOARD_SD_FW_UPDATE_PATH     "system/fw_update.bin"
+#define BOARD_SD_OFFICE_DIR         "office"
+#define BOARD_SD_NOTES_DIR          "office/notes"
+#define BOARD_SD_TODO_FILE          "office/todo.txt"
 
 /* ---- Compile-Time Board Hardware Support Flags ----
  * Every optional peripheral is degradable at runtime via board_caps.h.

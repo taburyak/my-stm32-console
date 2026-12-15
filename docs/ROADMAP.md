@@ -46,7 +46,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned.
 
 ## Next
 
-- [ ] Office screen (`Notes`, `Todo`, and related productivity tools) with its own 4-tile workspace.
+- [x] Office screen (`Core/Src/ui_office.c`, 4th Home page): 4-tile workspace with **Notes** (`SD:/office/notes/*.txt`, 8 KB `MM_EXT_TEXT_PREVIEW` editor + touch/USB keyboard), **Todo** (`SD:/office/todo.txt` Markdown checklist with All/Open/Done filters), **Calculator** (DEC + HEX programmer mode with live DEC/HEX/BIN16 conversion and bitwise ops), and **Pomodoro** (25m/5m/15m Focus & Break timer with speaker/buzzer completion chime + ESP32-C6 Game HUD/RGB LED); CLI `ui office|notes|todo|calc|pomodoro`.
 - [ ] Pinned W25Q128 Games & Assets Library (`16 MB SPI Flash`, SD-independent) -- postponed:
   - Current Games Hub remains SD-based: built-in games plus `.bin` / `.c` files and optional BMP icons from `SD:/games`.
   - Initial pinning prototype did not appear in the Hub and caused a system reset/lost USB keyboard on one game, so all pin action and startup paths are disabled.

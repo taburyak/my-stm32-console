@@ -56,7 +56,7 @@ This file is the working rulebook and technical reference for AI assistants work
 
 | Path | Purpose |
 |------|---------|
-| `Core/Inc/`, `Core/Src/` | Main OS firmware: `main.c`, `board_config.h`, `board_caps.c`, `os_tasks.c`, modular UI (`ui_manager.c`, `ui_files.c`, `ui_games.c`, `ui_media.c`, `ui_widgets.c`, `ui_settings.c`, `ui_internal.h`), `app_loader.c`, `app_files.c`, `app_storage.c`, `app_services.c`, `script_engine.c` (C-Script VM), `audio_player.c`, `audio_service.c`, `esp_companion.c`, `uart_cli.c`, `uart_loader.c`, `usb_host_manager.c`, `sdcard_fatfs.c`, `sram_ext.c`, `ccmram.c`, `system_post.c`, `temp_sensor.c`, `buttons_manager.c`, `beeper.c`, `status_led.c`, `memory_map.h`, `fw_update.h`. |
+| `Core/Inc/`, `Core/Src/` | Main OS firmware: `main.c`, `board_config.h`, `board_caps.c`, `os_tasks.c`, modular UI (`ui_manager.c`, `ui_files.c`, `ui_games.c`, `ui_media.c`, `ui_widgets.c`, `ui_settings.c`, `ui_office.c`, `ui_internal.h`), `app_loader.c`, `app_files.c`, `app_storage.c`, `app_services.c`, `script_engine.c` (C-Script VM), `audio_player.c`, `audio_service.c`, `esp_companion.c`, `uart_cli.c`, `uart_loader.c`, `usb_host_manager.c`, `sdcard_fatfs.c`, `sram_ext.c`, `ccmram.c`, `system_post.c`, `temp_sensor.c`, `buttons_manager.c`, `beeper.c`, `status_led.c`, `memory_map.h`, `fw_update.h`. |
 | `bootloader/` | Standalone 64 KB bare-metal bootloader (`0x08000000`, `STM32F407ZG_boot.ld`): validates `SD:/system/fw_update.bin` (`4WFU` + CRC-32), flashes Sectors 4–11 (`0x08010000`), and supports `KEY0` UART3 XMODEM Rescue DFU. |
 | `linker/` | Project-owned OS linker script `STM32F407ZG_console.ld` (`FLASH @ 0x08010000`, 960 KB; `RAM` 64 KB; `APP_RAM` 64 KB; `CCMRAM` 64 KB; `EXTSRAM` 1 MB). |
 | `sdk_apps/` | Native SDK v4 (`console_abi.h`, `console_sdk.h`, `sdk_runtime.c`, `app_sram.ld`, `console_sdk_app.cmake`, `sdk_app_crc.cmake`), `.bin` games (`arkanoid` also ROM-embedded, `tetris`, `snake`, `invaders`, `flappy`, `pacman`, `loderunner`, `arkanoid_deluxe`, `stack_up`), test apps (`sdk_test`, `crash_test`, `file_test`, `storage_test`, `media_test`, `sram_test`), `.c` scripts (`star_catcher.c`, `dual_hud_demo.c`), and 64×64 `.bmp` icons. |
@@ -75,6 +75,7 @@ This file is the working rulebook and technical reference for AI assistants work
 - `/screenshots` — Captured `.bmp` screenshots (`shot_NNN.bmp`).
 - `/system` — `wifi.cfg`, `wallpaper.cfg`, `radio.cfg`, and staged OTA image `fw_update.bin`.
 - `/Music` — Audio files / album folders for the VS1053 Music Player (use Latin filenames: FatFs uses CP850).
+- `/office` — Office workspace files (`notes/*.txt` and `todo.txt`).
 
 ---
 
@@ -229,11 +230,10 @@ python tools/img2rgb565.py art.png -o sdk_apps/my_game.bmp --icon --dither
 - Built-in C-Script VM + on-device SD File Manager & Code Editor + interactive USART3 CLI (`uart_cli.c`).
 - VS1053 audio driver, background SD Music Player (albums, ID3, modes, multimedia keys), audio service (EQ/volume/system sounds in EEPROM), RT-MIDI game sequencer, and Internet Radio (`ESP32-C6` → `USART6` → `MM_EXT_RADIO_BUF` → `VS1053`).
 - ESP32-C6 Companion (ST7789 3-page HUD + Game HUD + WS2812, Wi-Fi 6, SNTP RTC sync, Open-Meteo Weather, Idle Screensaver, Web Studio SPA with editor/autocomplete/gamepad/screenshot/audio remote/OTA).
-- 3-page swipeable Home Dashboard (`Launcher`, `Widgets` [Weather/Calendar/SpeedTest/Timer], `Media` [Music/Sound/Radio]).
+- 4-page swipeable Home Dashboard (`Launcher`, `Widgets` [Weather/Calendar/SpeedTest/Timer], `Media` [Music/Sound/Radio], `Office` [Notes/Todo/Calculator/Pomodoro]).
 
 ### Next Priorities
-- [ ] **Office screen** (`Notes`, `Todo`, and productivity tools in a 4-tile workspace).
-- [~] **Architecture portability & hardware-capability revision**: Phase 1 done (`board_config.h`, `board_caps.h/.c`, UI split into 6 modules, zero-warning build, synced docs); next: Phase 2 (`bsp/` adapters) & Phase 3 (MCU migration guide).
+- [~] **Architecture portability & hardware-capability revision**: Phase 1 done (`board_config.h`, `board_caps.h/.c`, UI split into modular `ui_*.c`, zero-warning build, synced docs); next: Phase 2 (`bsp/` adapters) & Phase 3 (MCU migration guide).
 - [ ] **Pinned W25Q128 Games & Assets Library** (postponed until catalog persistence, non-overlapping regions, SPI timing, and recovery are validated independently of Games UI).
 
 ### Later / Engineering Hygiene
