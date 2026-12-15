@@ -2,6 +2,7 @@
 #include "uart_loader.h"
 #include "app_loader.h"
 #include "sdcard_fatfs.h"
+#include "flash_fs.h"
 #include "temp_sensor.h"
 #include "usb_host_manager.h"
 #include "esp_companion.h"
@@ -207,7 +208,8 @@ static void cmd_help(void)
         "  rm <file>              Delete file or empty dir on SD\r\n"
         "  cat <file>             Print text file from SD (max 8 KB)\r\n"
         "  rx <file>              Receive file into SD via XMODEM-CRC/1K\r\n"
-        "  df | mem               Detailed RAM, LVGL pool, heap & SD usage\r\n"
+        "  df | mem               Detailed RAM, LVGL pool, heap, SD & FlashFS usage\r\n"
+        "  flash <info|format|ls|mkdir|cat|write|rm|mv|cp2flash|cp2sd|kv|test>\r\n"
         "  run <app> / stop       Launch .bin/.c app or stop running app\r\n"
         "  sysinfo / temp / shot  Diagnostics, temperatures, 320x240 screenshot\r\n"
         "  ui <home|widgets|media|office|notes|todo|calc|pomodoro|...>  Switch screen\r\n"
@@ -577,6 +579,19 @@ static void cmd_df(void)
     {
         printf("SD Card:    %s\r\n", SDCard_IsMounted() ? "Mounted" : "Not mounted");
     }
+
+    FlashFS_Stats_t fls;
+    if (FlashFS_GetStats(&fls))
+    {
+        printf("FlashFS:    %lu KB free / %lu KB total (%lu/%lu blks, rd=%lu wr=%lu er=%lu)\r\n",
+               (unsigned long)fls.free_kb, (unsigned long)fls.total_kb,
+               (unsigned long)fls.used_blocks, (unsigned long)fls.total_blocks,
+               (unsigned long)fls.read_ops, (unsigned long)fls.prog_ops, (unsigned long)fls.erase_ops);
+    }
+    else
+    {
+        printf("FlashFS:    Not mounted\r\n");
+    }
 }
 
 static void cmd_run(const char *arg)
@@ -694,6 +709,18 @@ static void cmd_sysinfo(void)
     else
     {
         printf("SD Card:  %s\r\n", SDCard_IsMounted() ? "Mounted" : "Not mounted");
+    }
+    {
+        FlashFS_Stats_t fls;
+        if (FlashFS_GetStats(&fls))
+        {
+            printf("FlashFS:  Mounted (%lu / %lu KB free, 15 MB LittleFS + 1 MB SDK)\r\n",
+                   (unsigned long)fls.free_kb, (unsigned long)fls.total_kb);
+        }
+        else
+        {
+            printf("FlashFS:  Not mounted\r\n");
+        }
     }
     printf("USB HID:  KBD=%s  MOUSE=%s  PAD=%s\r\n",
            USBHostManager_IsKeyboardReady() ? "ON" : "OFF",
@@ -1421,6 +1448,293 @@ static void cmd_snd(const char *arg)
     }
 }
 
+CCMRAM_BUF static FlashFS_Entry_t s_flash_entries[32];
+CCMRAM_BUF static char            s_flash_io_text[2048];
+
+static void cmd_flash(const char *arg)
+{
+    const char *p = skip_ws(arg);
+    char        sub[20];
+    size_t      si = 0U;
+    while (*p != '\0' && *p != ' ' && *p != '\t' && si + 1U < sizeof(sub))
+    {
+        sub[si++] = *p++;
+    }
+    sub[si] = '\0';
+    p       = skip_ws(p);
+
+    if (sub[0] == '\0' || str_eq_ci(sub, "info"))
+    {
+        FlashFS_Stats_t st;
+        bool            ok = FlashFS_GetStats(&st);
+        printf("W25Q128 LittleFS Partition: 0x%08lX..0x%08lX (%lu MB, %lu x %lu B)\r\n",
+               (unsigned long)BOARD_FLASH_LFS_BASE,
+               (unsigned long)(BOARD_FLASH_LFS_BASE + BOARD_FLASH_LFS_SIZE - 1UL),
+               (unsigned long)(BOARD_FLASH_LFS_SIZE / (1024UL * 1024UL)),
+               (unsigned long)BOARD_FLASH_LFS_BLOCK_COUNT,
+               (unsigned long)BOARD_FLASH_LFS_BLOCK_SIZE);
+        printf("SDK App Flash Reserved:     0x%08lX..0x%08lX (%lu KB, untouched)\r\n",
+               (unsigned long)BOARD_FLASH_SDK_BASE,
+               (unsigned long)(BOARD_FLASH_SDK_BASE + BOARD_FLASH_SDK_SIZE - 1UL),
+               (unsigned long)(BOARD_FLASH_SDK_SIZE / 1024UL));
+        if (ok)
+        {
+            printf("Status: Mounted | Used: %lu KB (%lu blks) | Free: %lu KB (%lu blks)\r\n",
+                   (unsigned long)st.used_kb, (unsigned long)st.used_blocks,
+                   (unsigned long)st.free_kb, (unsigned long)st.free_blocks);
+            printf("I/O Ops: read=%lu  prog=%lu  erase=%lu\r\n",
+                   (unsigned long)st.read_ops, (unsigned long)st.prog_ops, (unsigned long)st.erase_ops);
+        }
+        else
+        {
+            printf("Status: NOT MOUNTED (run 'flash format' to initialize)\r\n");
+        }
+    }
+    else if (str_eq_ci(sub, "format"))
+    {
+        cli_puts("Formatting 15 MB LittleFS partition (SDK 1 MB window untouched)...\r\n");
+        if (FlashFS_Format())
+        {
+            cli_puts("FlashFS formatted and mounted OK.\r\n");
+        }
+        else
+        {
+            cli_puts("ERR: FlashFS format failed!\r\n");
+        }
+    }
+    else if (str_eq_ci(sub, "ls"))
+    {
+        const char *dir = (*p != '\0') ? p : "/";
+        int32_t     n   = FlashFS_ListDir(dir, s_flash_entries,
+                                          (uint32_t)(sizeof(s_flash_entries) / sizeof(s_flash_entries[0])));
+        if (n < 0)
+        {
+            printf("ERR: cannot list '%s' (lfs=%ld)\r\n", dir, (long)n);
+            return;
+        }
+        printf("FlashFS %s:\r\n", dir);
+        for (int32_t i = 0; i < n; i++)
+        {
+            if (s_flash_entries[i].is_dir)
+            {
+                printf("  <DIR>       %s\r\n", s_flash_entries[i].name);
+            }
+            else
+            {
+                printf("  %9lu B %s\r\n", (unsigned long)s_flash_entries[i].size, s_flash_entries[i].name);
+            }
+        }
+        printf("Total: %ld item(s)\r\n", (long)n);
+    }
+    else if (str_eq_ci(sub, "mkdir"))
+    {
+        if (*p == '\0')
+        {
+            cli_puts("Usage: flash mkdir <dir>\r\n");
+            return;
+        }
+        printf("%s\r\n", FlashFS_Mkdir(p) ? "OK" : "ERR: mkdir failed");
+    }
+    else if (str_eq_ci(sub, "cat"))
+    {
+        if (*p == '\0')
+        {
+            cli_puts("Usage: flash cat <path>\r\n");
+            return;
+        }
+        int32_t n = FlashFS_ReadFile(p, s_flash_io_text, sizeof(s_flash_io_text) - 1U);
+        if (n < 0)
+        {
+            printf("ERR: cannot read '%s' (lfs=%ld)\r\n", p, (long)n);
+            return;
+        }
+        for (int32_t i = 0; i < n; i++)
+        {
+            char c = s_flash_io_text[i];
+            if (c == '\n') cli_puts("\r\n");
+            else if (c != '\r') cli_putc((c >= 0x20 && c <= 0x7E) ? c : '.');
+        }
+        cli_puts("\r\n");
+    }
+    else if (str_eq_ci(sub, "write"))
+    {
+        char fpath[FLASH_FS_PATH_MAX];
+        char text[128];
+        if (!split_two_args(p, fpath, sizeof(fpath), text, sizeof(text)))
+        {
+            cli_puts("Usage: flash write <path> <text>\r\n");
+            return;
+        }
+        int32_t wr = FlashFS_WriteFile(fpath, text, (uint32_t)strlen(text));
+        if (wr >= 0)
+        {
+            printf("Wrote %ld B to flash:%s\r\n", (long)wr, fpath);
+        }
+        else
+        {
+            printf("ERR: write failed (lfs=%ld)\r\n", (long)wr);
+        }
+    }
+    else if (str_eq_ci(sub, "rm"))
+    {
+        if (*p == '\0')
+        {
+            cli_puts("Usage: flash rm <path>\r\n");
+            return;
+        }
+        printf("%s\r\n", FlashFS_Remove(p) ? "Removed." : "ERR: remove failed");
+    }
+    else if (str_eq_ci(sub, "mv"))
+    {
+        char src[FLASH_FS_PATH_MAX];
+        char dst[FLASH_FS_PATH_MAX];
+        if (!split_two_args(p, src, sizeof(src), dst, sizeof(dst)))
+        {
+            cli_puts("Usage: flash mv <old> <new>\r\n");
+            return;
+        }
+        printf("%s\r\n", FlashFS_Rename(src, dst) ? "Renamed." : "ERR: rename failed");
+    }
+    else if (str_eq_ci(sub, "cp2flash"))
+    {
+        char sd_in[96];
+        char fl_out[FLASH_FS_PATH_MAX];
+        if (!split_two_args(p, sd_in, sizeof(sd_in), fl_out, sizeof(fl_out)))
+        {
+            cli_puts("Usage: flash cp2flash <sd_path> <flash_path>\r\n");
+            return;
+        }
+        char sd_resolved[96];
+        resolve_sd_path(sd_in, sd_resolved, sizeof(sd_resolved));
+        int32_t n = FlashFS_CopyFromSD(sd_resolved, fl_out);
+        if (n >= 0)
+        {
+            printf("Copied %ld B: sd:/%s -> flash:%s\r\n", (long)n, sd_resolved, fl_out);
+        }
+        else
+        {
+            printf("ERR: cp2flash failed (code=%ld)\r\n", (long)n);
+        }
+    }
+    else if (str_eq_ci(sub, "cp2sd"))
+    {
+        char fl_in[FLASH_FS_PATH_MAX];
+        char sd_out[96];
+        if (!split_two_args(p, fl_in, sizeof(fl_in), sd_out, sizeof(sd_out)))
+        {
+            cli_puts("Usage: flash cp2sd <flash_path> <sd_path>\r\n");
+            return;
+        }
+        char sd_resolved[96];
+        resolve_sd_path(sd_out, sd_resolved, sizeof(sd_resolved));
+        int32_t n = FlashFS_CopyToSD(fl_in, sd_resolved);
+        if (n >= 0)
+        {
+            printf("Copied %ld B: flash:%s -> sd:/%s\r\n", (long)n, fl_in, sd_resolved);
+        }
+        else
+        {
+            printf("ERR: cp2sd failed (code=%ld)\r\n", (long)n);
+        }
+    }
+    else if (str_eq_ci(sub, "kv"))
+    {
+        char kv_op[12];
+        size_t ki = 0U;
+        while (*p != '\0' && *p != ' ' && *p != '\t' && ki + 1U < sizeof(kv_op))
+        {
+            kv_op[ki++] = *p++;
+        }
+        kv_op[ki] = '\0';
+        p         = skip_ws(p);
+
+        if (kv_op[0] == '\0' || str_eq_ci(kv_op, "ls"))
+        {
+            int32_t n = FlashFS_KvList(s_flash_entries,
+                                       (uint32_t)(sizeof(s_flash_entries) / sizeof(s_flash_entries[0])));
+            if (n < 0)
+            {
+                printf("ERR: kv ls failed (%ld)\r\n", (long)n);
+                return;
+            }
+            printf("FlashFS KV Store (%ld key(s)):\r\n", (long)n);
+            for (int32_t i = 0; i < n; i++)
+            {
+                char val_preview[64];
+                if (FlashFS_KvGetStr(s_flash_entries[i].name, val_preview, sizeof(val_preview)))
+                {
+                    printf("  %-20s = %s (%lu B)\r\n",
+                           s_flash_entries[i].name, val_preview, (unsigned long)s_flash_entries[i].size);
+                }
+                else
+                {
+                    printf("  %-20s (%lu B)\r\n", s_flash_entries[i].name, (unsigned long)s_flash_entries[i].size);
+                }
+            }
+        }
+        else if (str_eq_ci(kv_op, "get"))
+        {
+            if (*p == '\0')
+            {
+                cli_puts("Usage: flash kv get <key>\r\n");
+                return;
+            }
+            if (FlashFS_KvGetStr(p, s_flash_io_text, sizeof(s_flash_io_text)))
+            {
+                printf("%s = %s\r\n", p, s_flash_io_text);
+            }
+            else
+            {
+                printf("ERR: key '%s' not found\r\n", p);
+            }
+        }
+        else if (str_eq_ci(kv_op, "set"))
+        {
+            char key[FLASH_FS_KV_KEY_MAX];
+            char val[128];
+            if (!split_two_args(p, key, sizeof(key), val, sizeof(val)))
+            {
+                cli_puts("Usage: flash kv set <key> <value>\r\n");
+                return;
+            }
+            if (FlashFS_KvSetStr(key, val))
+            {
+                printf("KV saved: %s = %s\r\n", key, val);
+            }
+            else
+            {
+                cli_puts("ERR: kv set failed\r\n");
+            }
+        }
+        else if (str_eq_ci(kv_op, "del"))
+        {
+            if (*p == '\0')
+            {
+                cli_puts("Usage: flash kv del <key>\r\n");
+                return;
+            }
+            printf("%s\r\n", FlashFS_KvDel(p) ? "KV deleted." : "ERR: key not found");
+        }
+        else
+        {
+            cli_puts("Usage: flash kv <ls|get <key>|set <key> <val>|del <key>>\r\n");
+        }
+    }
+    else if (str_eq_ci(sub, "test"))
+    {
+        cli_puts("Running W25Q128 LittleFS 16 KB persistence + KV self-test...\r\n");
+        FlashFS_TestReport_t rep;
+        bool                 ok = FlashFS_RunSelfTest(&rep);
+        printf("[%s] %s (total=%lu ms)\r\n", ok ? "PASS" : "FAIL", rep.detail, (unsigned long)rep.elapsed_ms);
+    }
+    else
+    {
+        cli_puts("Usage: flash <info|format|ls [dir]|mkdir <dir>|cat <path>|write <path> <txt>|\r\n"
+                 "              rm <path>|mv <old> <new>|cp2flash <sd> <fl>|cp2sd <fl> <sd>|\r\n"
+                 "              kv <ls|get|set|del>|test>\r\n");
+    }
+}
+
 static void cli_exec(char *line)
 {
     const char *p = skip_ws(line);
@@ -1509,6 +1823,10 @@ static void cli_exec(char *line)
     else if (str_eq_ci(cmd, "esp"))
     {
         cmd_esp(arg);
+    }
+    else if (str_eq_ci(cmd, "flash"))
+    {
+        cmd_flash(arg);
     }
     else if (str_eq_ci(cmd, "wdtest"))
     {

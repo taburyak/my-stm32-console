@@ -5,6 +5,7 @@
 #include "beeper.h"
 #include "board_caps.h"
 #include "esp_companion.h"
+#include "flash_fs.h"
 #include "ili9341_simple.h"
 #include "lv_port_console.h"
 #include "sdcard_fatfs.h"
@@ -764,6 +765,18 @@ void UI_Settings_BuildSysInfoScreen(void)
         snprintf(esp_status, sizeof(esp_status), "ONLINE (No Wi-Fi)");
     }
 
+    FlashFS_Stats_t fls;
+    char lfs_str[32];
+    if (FlashFS_GetStats(&fls))
+    {
+        snprintf(lfs_str, sizeof(lfs_str), "%lu/%lu KB free",
+                 (unsigned long)fls.free_kb, (unsigned long)fls.total_kb);
+    }
+    else
+    {
+        snprintf(lfs_str, sizeof(lfs_str), "N/A");
+    }
+
     if (rep->sram_ok)
     {
         lv_label_set_text_fmt(info_lbl,
@@ -772,14 +785,16 @@ void UI_Settings_BuildSysInfoScreen(void)
             "Temp MCU: %ld.%ld C | DS18B20: %s\n"
             "SRAM: %lu KB | SD: %lu/%lu MB\n"
             "ESP32-C6: %s\n"
-            "W25Q: 0x%06X | Stress: %lu/%lu",
+            "W25Q: 0x%06X | Stress: %lu/%lu\n"
+            "FlashFS (15 MB): %s",
             CONSOLE_FW_VERSION_STR, (unsigned int)SDK_API_VERSION,
             (unsigned long)cpu_load, (unsigned long)(free_heap / 1024),
             rep->ccmram_ok ? "OK" : "ERR",
             (long)(mcu_dc / 10), (long)((mcu_dc >= 0 ? mcu_dc : -mcu_dc) % 10), ext_str,
             (unsigned long)rep->sram_size_kb, (unsigned long)free_mb, (unsigned long)total_mb,
             esp_status,
-            (unsigned int)rep->flash_id, (unsigned long)rep->sram_stress_runs, (unsigned long)rep->sram_stress_errs);
+            (unsigned int)rep->flash_id, (unsigned long)rep->sram_stress_runs, (unsigned long)rep->sram_stress_errs,
+            lfs_str);
     }
     else
     {

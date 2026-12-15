@@ -37,6 +37,7 @@
 #include "system_post.h"
 #include "sram_ext.h"
 #include "sdcard_fatfs.h"
+#include "flash_fs.h"
 #include "usb_host_manager.h"
 #include "os_tasks.h"
 #include "ui_manager.h"
@@ -1253,6 +1254,7 @@ void StartDefaultTask(void *argument)
   if (W25qxx_Init())
   {
     printf("[INIT] W25QXX Flash Ready.\r\n");
+    (void)FlashFS_Init();
   }
   else
   {

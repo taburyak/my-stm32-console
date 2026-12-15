@@ -45,7 +45,7 @@ This file is the working rulebook and technical reference for AI assistants work
 - **NEVER** add, edit, or delete code outside `/* USER CODE BEGIN ... */` and `/* USER CODE END ... */` blocks in CubeMX-managed files (`Core/Src/main.c`, `Core/Inc/main.h`, `Core/Src/stm32f4xx_it.c`, `Core/Src/stm32f4xx_hal_msp.c`, `Core/Src/freertos.c`, `FATFS/`).
 
 ### Third-Party & Custom Drivers Policy
-- **Strictly Read-Only**: `Drivers/` (STM32 HAL/CMSIS), `Middlewares/` (FreeRTOS, FatFs), `Libs/lvgl/`, `Libs/tinyusb/`. Configure only via config headers (`FreeRTOSConfig.h`, `ffconf.h`, `tusb_config.h`, `lv_conf.h`), callbacks, or project wrappers/patches (e.g., `Libs/tinyusb_patch/hcd_dwc2.c`).
+- **Strictly Read-Only**: `Drivers/` (STM32 HAL/CMSIS), `Middlewares/` (FreeRTOS, FatFs), `Libs/lvgl/`, `Libs/tinyusb/`, `Libs/littlefs/`. Configure only via config headers (`FreeRTOSConfig.h`, `ffconf.h`, `tusb_config.h`, `lv_conf.h`), compile definitions, callbacks, or project wrappers/patches (e.g., `Libs/tinyusb_patch/hcd_dwc2.c`).
 - **Custom Drivers (`Libs/ILI9341`, `Libs/XPT2046`, `Libs/AT24XXX`, `Libs/W25QXX`, `Libs/DS18B20`, `Libs/VS1053`)**:
   - Config macro tweaks are allowed.
   - **Before changing core driver logic or fixing bugs**: notify the user first, explain why, wait for confirmation, and afterwards remind the user to `git commit` & `git push`.
@@ -56,11 +56,11 @@ This file is the working rulebook and technical reference for AI assistants work
 
 | Path | Purpose |
 |------|---------|
-| `Core/Inc/`, `Core/Src/` | Main OS firmware: `main.c`, `board_config.h`, `board_caps.c`, `os_tasks.c`, modular UI (`ui_manager.c`, `ui_files.c`, `ui_games.c`, `ui_media.c`, `ui_widgets.c`, `ui_settings.c`, `ui_office.c`, `ui_internal.h`), `app_loader.c`, `app_files.c`, `app_storage.c`, `app_services.c`, `script_engine.c` (C-Script VM), `audio_player.c`, `audio_service.c`, `esp_companion.c`, `uart_cli.c`, `uart_loader.c`, `usb_host_manager.c`, `sdcard_fatfs.c`, `sram_ext.c`, `ccmram.c`, `system_post.c`, `temp_sensor.c`, `buttons_manager.c`, `beeper.c`, `status_led.c`, `memory_map.h`, `fw_update.h`. |
+| `Core/Inc/`, `Core/Src/` | Main OS firmware: `main.c`, `board_config.h`, `board_caps.c`, `os_tasks.c`, modular UI (`ui_manager.c`, `ui_files.c`, `ui_games.c`, `ui_media.c`, `ui_widgets.c`, `ui_settings.c`, `ui_office.c`, `ui_internal.h`), `app_loader.c`, `app_files.c`, `app_storage.c`, `app_services.c`, `script_engine.c` (C-Script VM), `audio_player.c`, `audio_service.c`, `esp_companion.c`, `uart_cli.c`, `uart_loader.c`, `usb_host_manager.c`, `sdcard_fatfs.c`, `flash_fs.c` (LittleFS + KV), `sram_ext.c`, `ccmram.c`, `system_post.c`, `temp_sensor.c`, `buttons_manager.c`, `beeper.c`, `status_led.c`, `memory_map.h`, `fw_update.h`. |
 | `bootloader/` | Standalone 64 KB bare-metal bootloader (`0x08000000`, `STM32F407ZG_boot.ld`): validates `SD:/system/fw_update.bin` (`4WFU` + CRC-32), flashes Sectors 4–11 (`0x08010000`), and supports `KEY0` UART3 XMODEM Rescue DFU. |
 | `linker/` | Project-owned OS linker script `STM32F407ZG_console.ld` (`FLASH @ 0x08010000`, 960 KB; `RAM` 64 KB; `APP_RAM` 64 KB; `CCMRAM` 64 KB; `EXTSRAM` 1 MB). |
 | `sdk_apps/` | Native SDK v4 (`console_abi.h`, `console_sdk.h`, `sdk_runtime.c`, `app_sram.ld`, `console_sdk_app.cmake`, `sdk_app_crc.cmake`), `.bin` games (`arkanoid` also ROM-embedded, `tetris`, `snake`, `invaders`, `flappy`, `pacman`, `loderunner`, `arkanoid_deluxe`, `stack_up`), test apps (`sdk_test`, `crash_test`, `file_test`, `storage_test`, `media_test`, `sram_test`), `.c` scripts (`star_catcher.c`, `dual_hud_demo.c`), and 64×64 `.bmp` icons. |
-| `Libs/` | Hardware drivers (`ILI9341`, `XPT2046`, `AT24XXX`, `W25QXX`, `DS18B20`, `VS1053`), `lvgl` (v8.3) + `lvgl_port`, `tinyusb` + `tinyusb_patch/hcd_dwc2.c`, and git submodule `esp32_companion`. |
+| `Libs/` | Hardware drivers (`ILI9341`, `XPT2046`, `AT24XXX`, `W25QXX`, `DS18B20`, `VS1053`), `littlefs` (v2.9.3), `lvgl` (v8.3) + `lvgl_port`, `tinyusb` + `tinyusb_patch/hcd_dwc2.c`, and git submodule `esp32_companion`. |
 | `FATFS/` | CubeMX FatFs integration + SDIO 4-bit DMA `sd_diskio.c` / `bsp_driver_sd.c`. |
 | `Drivers/`, `Middlewares/` | ST CMSIS, STM32F4xx HAL, FreeRTOS, FatFs (read-only). |
 | `cmake/` | Toolchain files (`gcc-arm-none-eabi.cmake`, `starm-clang.cmake`) and `stm32cubemx/CMakeLists.txt`. |
@@ -93,7 +93,7 @@ This file is the working rulebook and technical reference for AI assistants work
 | **ESP32-C6 Companion** | `USART6` (921600 8N1) + DMA RX circular | `PC6` TX, `PC7` RX (Header `P13`) | `Core/Src/esp_companion.c` |
 | **Debug / CLI / Uploader** | `USART3` (115200 8N1; 230400 fast OTA) | `PB10` TX, `PB11` RX | `Core/Src/uart_cli.c`, `uart_loader.c` |
 | **USB Host FS** (Keyboard/Mouse/Gamepad) | `USB_OTG_FS` | `PA11`, `PA12` | `Libs/tinyusb`, `Libs/tinyusb_patch/hcd_dwc2.c`, `Core/Src/usb_host_manager.c` |
-| **SPI NOR Flash** (`W25Q128`, 16 MB) | `SPI1` | `PB3`/`PB4`/`PB5`, `W25_CS=PG8` (`0x00F00000..0x00FFFFFF` 1 MB app partition) | `Libs/W25QXX` |
+| **SPI NOR Flash** (`W25Q128`, 16 MB) | `SPI1` | `PB3`/`PB4`/`PB5`, `W25_CS=PG8` (`0x00000000..0x00EFFFFF` 15 MB LittleFS + KV; `0x00F00000..0x00FFFFFF` 1 MB SDK app partition) | `Libs/W25QXX`, `Libs/littlefs`, `Core/Src/flash_fs.c` |
 | **EEPROM** (`AT24C02`, 256 B) | `I2C1` (`0x50`) | `PB8`/`PB9` (`0x00..0x7F` OS/Audio config, `0x80..0xFF` shared SDK apps) | `Libs/AT24XXX` |
 | **Temp Sensors** | 1-Wire GPIO & `ADC1` (`IN16`/`IN17`) | External `DS18B20` on `PA15`; Internal MCU temp + `VREFINT` | `Libs/DS18B20`, `Core/Src/temp_sensor.c` |
 | **Board Keys** (`KEY0..KEY3`) | GPIO EXTI9_5 (active-low) | `PF6..PF9` (`KEY0`=Boot Rescue, `KEY2` hold=Screenshot, `KEY3` hold=Kill app) | `Core/Src/buttons_manager.c` |
@@ -231,14 +231,14 @@ python tools/img2rgb565.py art.png -o sdk_apps/my_game.bmp --icon --dither
 - VS1053 audio driver, background SD Music Player (albums, ID3, modes, multimedia keys), audio service (EQ/volume/system sounds in EEPROM), RT-MIDI game sequencer, and Internet Radio (`ESP32-C6` → `USART6` → `MM_EXT_RADIO_BUF` → `VS1053`).
 - ESP32-C6 Companion (ST7789 3-page HUD + Game HUD + WS2812, Wi-Fi 6, SNTP RTC sync, Open-Meteo Weather, Idle Screensaver, Web Studio SPA with editor/autocomplete/gamepad/screenshot/audio remote/OTA).
 - 4-page swipeable Home Dashboard (`Launcher`, `Widgets` [Weather/Calendar/SpeedTest/Timer], `Media` [Music/Radio/Sound/Visualizer], `Office` [Notes/Todo/Calculator/Pomodoro]).
+- W25Q128 15 MB LittleFS filesystem + atomic `/kv` Key-Value store + `SD ↔ Flash` copy bridge (`Core/Src/flash_fs.c`, CLI `flash ...`, strictly isolated from the 1 MB SDK Flash partition).
 
 ### Next Priorities
 - [~] **Architecture portability & hardware-capability revision**: Phase 1 done (`board_config.h`, `board_caps.h/.c`, UI split into modular `ui_*.c`, zero-warning build, synced docs); next: Phase 2 (`bsp/` adapters) & Phase 3 (MCU migration guide).
-- [ ] **Pinned W25Q128 Games & Assets Library** (postponed until catalog persistence, non-overlapping regions, SPI timing, and recovery are validated independently of Games UI).
+- [ ] **Pinned W25Q128 Games & Assets Library** (now unblocked by verified LittleFS/W25Q stability & `_W25QXX_DEBUG 0` timing fix).
 
 ### Later / Engineering Hygiene
 - [ ] **VS1053 extras**: VLSI patch package (FLAC + fixes), voice recorder.
-- [ ] **LittleFS on W25Q128 + VFS** (`/sd`, `/flash`) & key-value store.
 - [ ] **ESP32-C6 E5**: BLE 5 gamepad/keyboard bridge, ESP-NOW wireless multiplayer, Google Calendar event sync.
 - [ ] **System extras**: per-screen wallpapers, USB hub / USB MSC device mode, TE sync, Ethernet + LwIP, app GPIO API activation, relocatable modules/overlays, UART link multiplayer.
 - [ ] **Tooling & QA**: `cppcheck` / `clang-tidy` static analysis and host-side unit tests for game logic.

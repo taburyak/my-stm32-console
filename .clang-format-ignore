@@ -4,3 +4,4 @@ Middlewares/**
 Libs/lvgl/**
 Libs/tinyusb/**
 Libs/esp32_companion/**
+Libs/littlefs/**

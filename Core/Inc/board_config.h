@@ -40,6 +40,17 @@
 #define BOARD_EEPROM_SDK_BASE       0x80U
 #define BOARD_EEPROM_SDK_SIZE       0x80U
 
+/* ---- W25Q128 SPI NOR Flash Layout (16 MB total, 4 KB erase sectors) ----
+ * 0x00000000..0x00EFFFFF : 15 MB LittleFS volume (3840 sectors, OS / KV / files)
+ * 0x00F00000..0x00FFFFFF :  1 MB Shared SDK App flash window (app_storage.c, SVC 42-44)
+ */
+#define BOARD_FLASH_LFS_BASE        0x00000000UL
+#define BOARD_FLASH_LFS_BLOCK_SIZE  4096UL
+#define BOARD_FLASH_LFS_BLOCK_COUNT 3840UL
+#define BOARD_FLASH_LFS_SIZE        (BOARD_FLASH_LFS_BLOCK_COUNT * BOARD_FLASH_LFS_BLOCK_SIZE)
+#define BOARD_FLASH_SDK_BASE        0x00F00000UL
+#define BOARD_FLASH_SDK_SIZE        (1024UL * 1024UL)
+
 /* ---- SD Card System Paths (relative to FatFs root) ---- */
 #define BOARD_SD_WALLPAPER_CFG      "system/wallpaper.cfg"
 #define BOARD_SD_WIFI_CFG           "system/wifi.cfg"

@@ -1,16 +1,19 @@
 #include "app_storage.h"
 #include "app_loader.h"
+#include "board_config.h"
+#include "flash_fs.h"
 #include "AT24Cxx.h"
 #include "w25qxx.h"
 #include "status_led.h"
 #include <string.h>
 
 /* EEPROM 0x00..0x7F belongs to the OS; the app window is the upper half */
-#define APP_EEPROM_BASE     0x80U
-#define APP_FLASH_BASE      0x00F00000UL /* last 1 MB of the 16 MB W25Q128 */
+#define APP_EEPROM_BASE     BOARD_EEPROM_SDK_BASE
+#define APP_FLASH_BASE      BOARD_FLASH_SDK_BASE /* last 1 MB of the 16 MB W25Q128 */
 #define FLASH_PAGE_SIZE     256U
 
 _Static_assert((APP_EEPROM_BASE + SDK_EEPROM_SIZE) <= EEPROM_MAX_ADDR, "EEPROM app window out of range");
+_Static_assert((BOARD_FLASH_LFS_BASE + BOARD_FLASH_LFS_SIZE) <= APP_FLASH_BASE, "SDK flash overlaps LittleFS");
 
 static uint8_t s_eeprom_shadow[SDK_EEPROM_SIZE];
 
@@ -72,9 +75,11 @@ int32_t AppStorage_FlashRead(uint32_t offset, void *buf, uint32_t len)
         return SDK_ERR_NOT_SUPPORTED;
     }
 
+    FlashFS_LockBus();
     StatusLED_Set(STATUS_LED_DISK, STATUS_LED_ON);
     W25qxx_ReadBytes((uint8_t *)buf, APP_FLASH_BASE + offset, len);
     StatusLED_Set(STATUS_LED_DISK, STATUS_LED_OFF);
+    FlashFS_UnlockBus();
     return (int32_t)len;
 }
 
@@ -89,9 +94,11 @@ int32_t AppStorage_FlashErase(uint32_t offset)
         return SDK_ERR_NOT_SUPPORTED;
     }
 
+    FlashFS_LockBus();
     StatusLED_Set(STATUS_LED_DISK, STATUS_LED_ON);
     W25qxx_EraseSector((APP_FLASH_BASE + offset) / SDK_FLASH_SECTOR);
     StatusLED_Set(STATUS_LED_DISK, STATUS_LED_OFF);
+    FlashFS_UnlockBus();
     return SDK_OK;
 }
 
@@ -110,6 +117,7 @@ int32_t AppStorage_FlashWrite(uint32_t offset, const void *buf, uint32_t len)
     uint32_t addr = APP_FLASH_BASE + offset;
     uint32_t left = len;
 
+    FlashFS_LockBus();
     StatusLED_Set(STATUS_LED_DISK, STATUS_LED_ON);
     while (left > 0U)
     {
@@ -125,5 +133,6 @@ int32_t AppStorage_FlashWrite(uint32_t offset, const void *buf, uint32_t len)
         left -= chunk;
     }
     StatusLED_Set(STATUS_LED_DISK, STATUS_LED_OFF);
+    FlashFS_UnlockBus();
     return (int32_t)len;
 }

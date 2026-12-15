@@ -76,7 +76,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned.
   - [x] Robustness: TinyUSB host request-queue waits bounded (~2 ms) in a project copy `Libs/tinyusb_patch/hcd_dwc2.c` (a hung USB device used to spin `InputAudioTask` forever, freezing UI/CLI while music kept playing); console boot sends `GHUD_EXIT` + `IDLE,0` so the ESP32 screen drops stale Game HUD / screensaver; CLI `wdtest` verifies the IWDG reset.
   - Keeps wiring clean: audio decoder is strictly on the console board, only 4 wires remain between STM32 and ESP32.
   - Buzzer stays for hardware POST / fallback error alerts.
-- [ ] LittleFS on W25Q128 + VFS (`/sd`, `/flash`); key-value store for settings and saves.
+- [x] LittleFS on W25Q128 + SD↔Flash bridge & atomic KV store (`Libs/littlefs` v2.9.3, `Core/Src/flash_fs.c`, `Core/Inc/flash_fs.h`): 15 MB LittleFS volume (`0x00000000..0x00EFFFFF`, 3840 × 4 KB sectors, strictly non-overlapping with the 1 MB SDK Flash window at `0x00F00000..0x00FFFFFF`), static `LFS_NO_MALLOC` buffers, FreeRTOS SPI1 bus mutex shared with `app_storage.c`, `_W25QXX_DEBUG 0` timing fix, atomic `/kv/<key>` key-value store, `SD ↔ Flash` copy bridge, CLI `flash <info|format|ls|mkdir|cat|write|rm|mv|cp2flash|cp2sd|kv|test>`, and SysInfo display. Verified on hardware across cold MCU reset (`16 KB` multi-sector CRC-32 self-test + KV persistence).
 - [~] Wallpapers: single wallpaper from the BMP viewer and UI color themes done; per-screen wallpapers open.
 - [ ] USB hub (multiple HID devices); USB MSC device mode to expose the SD card to a PC.
 - [ ] TE (tearing effect) sync if the pin is routed on the board.

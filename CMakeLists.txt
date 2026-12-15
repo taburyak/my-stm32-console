@@ -101,6 +101,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Libs/DS18B20/onewire.c
     Libs/DS18B20/ds18b20.c
     Libs/VS1053/vs1053.c
+    Libs/littlefs/lfs.c
+    Libs/littlefs/lfs_util.c
     FATFS/App/fatfs.c
     FATFS/Target/sd_diskio.c
     FATFS/Target/bsp_driver_sd.c
@@ -113,6 +115,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/ccmram.c
     Core/Src/sram_ext.c
     Core/Src/sdcard_fatfs.c
+    Core/Src/flash_fs.c
     Core/Src/usb_host_manager.c
     Core/Src/os_tasks.c
     Libs/tinyusb/src/tusb.c
@@ -158,6 +161,7 @@ set(CONSOLE_OWNED_SOURCES
     Core/Src/buttons_manager.c
     Core/Src/ccmram.c
     Core/Src/esp_companion.c
+    Core/Src/flash_fs.c
     Core/Src/os_tasks.c
     Core/Src/script_engine.c
     Core/Src/sdcard_fatfs.c
@@ -197,6 +201,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     Libs/W25QXX
     Libs/DS18B20
     Libs/VS1053
+    Libs/littlefs
     FATFS/App
     FATFS/Target
     Libs/lvgl
@@ -211,7 +216,12 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user defined symbols
+    # LittleFS static-only configuration (no malloc, no printf logs/asserts)
+    LFS_NO_MALLOC
+    LFS_NO_DEBUG
+    LFS_NO_WARN
+    LFS_NO_ERROR
+    LFS_NO_ASSERT
 )
 
 # Remove wrong libob.a library dependency when using cpp files
