@@ -28,6 +28,7 @@ typedef enum {
     UI_SCREEN_SOUND,         /* Volume, bass/treble and system sound routing */
     UI_SCREEN_MUSIC,         /* Music player: now playing, folder playlist, transport controls */
     UI_SCREEN_RADIO,         /* Internet radio: station list from SD:/system/radio.cfg + streaming */
+    UI_SCREEN_VISUALIZER,    /* Live 16-band VS1053 spectrum analyzer & stereo VU meter */
     UI_SCREEN_NOTES,         /* Office: quick notes stored in SD:/office/notes (.txt) */
     UI_SCREEN_TODO,          /* Office: checklist stored in SD:/office/todo.txt */
     UI_SCREEN_CALC,          /* Office: standard + programmer (DEC/HEX/BIN) calculator */

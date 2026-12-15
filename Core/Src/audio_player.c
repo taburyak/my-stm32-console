@@ -118,6 +118,112 @@ static uint8_t           s_req_seq_ch     = 0U;
 static bool              s_req_seq_loop   = false;
 static bool              s_req_file_loop  = false;
 
+/* Live 16-band audio visualizer + stereo VU state (0..100) */
+static volatile uint8_t  s_vis_bands[AUDIO_VIS_BANDS];
+static volatile uint8_t  s_vis_vu_l      = 0U;
+static volatile uint8_t  s_vis_vu_r      = 0U;
+static volatile uint32_t s_vis_last_tick = 0U;
+static bool              s_vis_is_wav    = false;
+
+static void ap_vis_analyze(const uint8_t *data, uint32_t len, bool is_pcm16)
+{
+    if (data == NULL || len < 16U)
+    {
+        return;
+    }
+
+    uint32_t bins[AUDIO_VIS_BANDS] = {0};
+    uint32_t sum_l = 0U;
+    uint32_t sum_r = 0U;
+
+    if (is_pcm16 && len >= 64U)
+    {
+        /* 16-bit signed PCM: compute true L/R amplitude and 16-bin finite-difference energy */
+        uint32_t samples = len / 2U;
+        if (samples > 256U)
+        {
+            samples = 256U;
+        }
+        int32_t prev = 0;
+        for (uint32_t i = 0U; i < samples; i++)
+        {
+            int16_t s = (int16_t)((uint16_t)data[i * 2U] | ((uint16_t)data[i * 2U + 1U] << 8));
+            int32_t mag = (s < 0) ? -((int32_t)s) : (int32_t)s;
+            if ((i & 1U) == 0U)
+            {
+                sum_l += (uint32_t)mag;
+            }
+            else
+            {
+                sum_r += (uint32_t)mag;
+            }
+            int32_t diff = s - prev;
+            if (diff < 0) diff = -diff;
+            prev = s;
+            uint32_t b = (i * AUDIO_VIS_BANDS) / samples;
+            bins[b] += (uint32_t)((mag + diff) >> 8);
+        }
+        uint32_t half = (samples > 1U) ? (samples / 2U) : 1U;
+        uint32_t l_pct = ((sum_l / half) * 140U) / 32768U;
+        uint32_t r_pct = ((sum_r / half) * 140U) / 32768U;
+        if (l_pct > 100U) l_pct = 100U;
+        if (r_pct > 100U) r_pct = 100U;
+        s_vis_vu_l = (uint8_t)((s_vis_vu_l * 2U + l_pct * 3U) / 5U);
+        s_vis_vu_r = (uint8_t)((s_vis_vu_r * 2U + r_pct * 3U) / 5U);
+
+        uint32_t per_bin = (samples / AUDIO_VIS_BANDS);
+        if (per_bin == 0U) per_bin = 1U;
+        for (uint32_t b = 0U; b < AUDIO_VIS_BANDS; b++)
+        {
+            uint32_t val = (bins[b] * 110U) / (per_bin * 96U);
+            if (val > 100U) val = 100U;
+            s_vis_bands[b] = (uint8_t)((s_vis_bands[b] * 2U + val * 3U) / 5U);
+        }
+    }
+    else
+    {
+        /* Compressed bitstream (MP3/Ogg/AAC/Radio): per-chunk spectral entropy & transition energy */
+        uint32_t step = (len > 128U) ? (len / 128U) : 1U;
+        uint32_t cnt  = 0U;
+        uint8_t  prev = data[0];
+        for (uint32_t i = 0U; i < len && cnt < 128U; i += step, cnt++)
+        {
+            uint8_t cur  = data[i];
+            int32_t diff = (int32_t)cur - (int32_t)prev;
+            if (diff < 0) diff = -diff;
+            prev = cur;
+
+            uint32_t b = cnt & (AUDIO_VIS_BANDS - 1U);
+            bins[b] += (uint32_t)diff;
+            if ((cnt & 1U) == 0U) sum_l += (uint32_t)diff;
+            else                  sum_r += (uint32_t)diff;
+        }
+        if (cnt == 0U) cnt = 1U;
+        uint32_t half = (cnt > 1U) ? (cnt / 2U) : 1U;
+        uint32_t l_pct = ((sum_l / half) * 105U) / 128U;
+        uint32_t r_pct = ((sum_r / half) * 105U) / 128U;
+        if (l_pct > 100U) l_pct = 100U;
+        if (r_pct > 100U) r_pct = 100U;
+        s_vis_vu_l = (uint8_t)((s_vis_vu_l * 3U + l_pct * 2U) / 5U);
+        s_vis_vu_r = (uint8_t)((s_vis_vu_r * 3U + r_pct * 2U) / 5U);
+
+        static const uint8_t s_tilt[AUDIO_VIS_BANDS] = {
+            110, 118, 122, 115, 108, 104, 100, 96, 92, 88, 84, 80, 76, 72, 68, 62
+        };
+        uint32_t per_bin = (cnt >= AUDIO_VIS_BANDS) ? (cnt / AUDIO_VIS_BANDS) : 1U;
+        for (uint32_t b = 0U; b < AUDIO_VIS_BANDS; b++)
+        {
+            uint32_t avg = bins[b] / per_bin;
+            uint32_t val = (avg * (uint32_t)s_tilt[b]) / 128U;
+            if (val > 100U) val = 100U;
+            uint8_t cur_v = s_vis_bands[b];
+            s_vis_bands[b] = (val > cur_v) ? (uint8_t)((cur_v + val * 2U) / 3U)
+                                           : (uint8_t)((cur_v * 3U + val) / 4U);
+        }
+    }
+    s_vis_last_tick = HAL_GetTick();
+}
+
 static void ap_post(ap_cmd_t cmd, const char *path)
 {
     if (s_task == NULL)
@@ -273,6 +379,14 @@ static void ap_open(const char *path)
         return;
     }
     snprintf(s_cur_path, sizeof(s_cur_path), "%s", path);
+    {
+        size_t plen = strlen(path);
+        s_vis_is_wav = (plen >= 4U) &&
+                       ((path[plen - 4U] == '.') &&
+                        (path[plen - 3U] == 'w' || path[plen - 3U] == 'W') &&
+                        (path[plen - 2U] == 'a' || path[plen - 2U] == 'A') &&
+                        (path[plen - 1U] == 'v' || path[plen - 1U] == 'V'));
+    }
     ap_read_id3();
     s_file_size  = (uint32_t)f_size(s_file);
     s_bytes_sent = 0U;
@@ -889,6 +1003,7 @@ static bool ap_feed_radio(void)
     uint32_t n = VS1053_SdiFeed(&s_rad_buf[t], chunk);
     if (n > 0U)
     {
+        ap_vis_analyze(&s_rad_buf[t], n, false);
         s_rad_tail    = (t + n) % MM_EXT_RADIO_BUF_SIZE;
         s_bytes_sent += n;
         if (s_rad_flow_hold && ap_rad_used() <= RADIO_FLOW_LOW_BYTES)
@@ -941,6 +1056,10 @@ static bool ap_feed(void)
         s_buf_pos = 0U;
     }
     uint32_t n = VS1053_SdiFeed(&s_buf[s_buf_pos], s_buf_len - s_buf_pos);
+    if (n > 0U)
+    {
+        ap_vis_analyze(&s_buf[s_buf_pos], n, s_vis_is_wav);
+    }
     s_buf_pos    += n;
     s_bytes_sent += n;
     return n > 0U;
@@ -961,6 +1080,11 @@ typedef struct
 static const sfx_seg_t s_sfx_click[]  = { { 2400U, 12U, 1U } };
 static const sfx_seg_t s_sfx_error[]  = { { 392U, 90U, 0U }, { 0U, 30U, 0U }, { 262U, 160U, 0U } };
 static const sfx_seg_t s_sfx_notify[] = { { 659U, 70U, 0U }, { 0U, 15U, 0U }, { 988U, 130U, 0U } };
+static const sfx_seg_t s_sfx_alarm[]  = {
+    { 523U, 85U, 0U }, { 659U, 85U, 0U }, { 784U, 85U, 0U }, { 1047U, 170U, 0U },
+    { 0U,   90U, 0U },
+    { 523U, 85U, 0U }, { 659U, 85U, 0U }, { 784U, 85U, 0U }, { 1047U, 260U, 0U }
+};
 
 static const int16_t s_sine64[64] = {
     0, 3212, 6393, 9512, 12539, 15446, 18204, 20787,
@@ -1009,6 +1133,7 @@ static void ap_play_sfx(uint8_t kind)
     {
         case BEEPER_SND_ERROR:  segs = s_sfx_error;  count = sizeof(s_sfx_error) / sizeof(s_sfx_error[0]);   break;
         case BEEPER_SND_NOTIFY: segs = s_sfx_notify; count = sizeof(s_sfx_notify) / sizeof(s_sfx_notify[0]); break;
+        case BEEPER_SND_ALARM:  segs = s_sfx_alarm;  count = sizeof(s_sfx_alarm) / sizeof(s_sfx_alarm[0]);   break;
         default:                segs = s_sfx_click;  count = sizeof(s_sfx_click) / sizeof(s_sfx_click[0]);   break;
     }
 
@@ -1533,4 +1658,28 @@ void AudioPlayer_GetRadioStats(uint32_t *chunks, uint32_t *drops, uint32_t *unde
     if (chunks != NULL) *chunks = s_rad_rx_chunks;
     if (drops != NULL) *drops = s_rad_drops;
     if (underruns != NULL) *underruns = s_rad_underruns;
+}
+
+void AudioPlayer_GetVisualizer(uint8_t bands[AUDIO_VIS_BANDS], uint8_t *vu_l, uint8_t *vu_r)
+{
+    bool active = (s_state == AUDIO_STATE_PLAYING) && ((HAL_GetTick() - s_vis_last_tick) < 400U);
+    if (!active)
+    {
+        for (uint32_t i = 0U; i < AUDIO_VIS_BANDS; i++)
+        {
+            s_vis_bands[i] = (uint8_t)((s_vis_bands[i] * 3U) / 4U);
+        }
+        s_vis_vu_l = (uint8_t)((s_vis_vu_l * 3U) / 4U);
+        s_vis_vu_r = (uint8_t)((s_vis_vu_r * 3U) / 4U);
+    }
+
+    if (bands != NULL)
+    {
+        for (uint32_t i = 0U; i < AUDIO_VIS_BANDS; i++)
+        {
+            bands[i] = s_vis_bands[i];
+        }
+    }
+    if (vu_l != NULL) *vu_l = s_vis_vu_l;
+    if (vu_r != NULL) *vu_r = s_vis_vu_r;
 }

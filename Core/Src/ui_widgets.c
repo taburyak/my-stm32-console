@@ -808,11 +808,8 @@ void UI_Widgets_TimerUpdate(void)
         s_cd_remaining_ms = Timer_CountdownRemaining();
         if (s_cd_remaining_ms == 0U)
         {
-            static const Beeper_Note_t alarm[] = {
-                {1U, 180U}, {0U, 80U}, {1U, 180U}, {0U, 80U}, {1U, 450U}
-            };
             s_cd_running = false;
-            Beeper_PlaySequence(alarm, sizeof(alarm) / sizeof(alarm[0]), false);
+            Beeper_AlarmMelody();
             (void)ESPCompanion_SetLedRgb(64U, 0U, 0U);
             (void)ESPCompanion_HudSetLine(2, "STATUS: TIMER FINISHED");
         }

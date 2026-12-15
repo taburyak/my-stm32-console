@@ -54,6 +54,11 @@ void Beeper_BootMelody(void);
 void Beeper_ErrorAlert(void);
 
 /**
+ * @brief Musical alarm chime for Timer / Pomodoro completion (VS1053 speaker with buzzer fallback)
+ */
+void Beeper_AlarmMelody(void);
+
+/**
  * @brief Неблокуюча обробка таймерів відключення звуку та паттернів
  *        (викликається періодично у StartDefaultTask)
  */
@@ -80,7 +85,8 @@ bool Beeper_IsSequencePlaying(void);
 typedef enum {
     BEEPER_SND_CLICK = 1,
     BEEPER_SND_ERROR,
-    BEEPER_SND_NOTIFY
+    BEEPER_SND_NOTIFY,
+    BEEPER_SND_ALARM
 } Beeper_SysSound_t;
 
 /**

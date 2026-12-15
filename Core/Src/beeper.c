@@ -96,6 +96,18 @@ void Beeper_ErrorAlert(void)
     pattern_next_tick = HAL_GetTick();
 }
 
+void Beeper_AlarmMelody(void)
+{
+    if (beeper_sys_handled(BEEPER_SND_ALARM))
+    {
+        return;
+    }
+    static const Beeper_Note_t alarm[] = {
+        { 1U, 180U }, { 0U, 80U }, { 1U, 180U }, { 0U, 80U }, { 1U, 450U }
+    };
+    Beeper_PlaySequence(alarm, sizeof(alarm) / sizeof(alarm[0]), false);
+}
+
 void Beeper_Process(void)
 {
     uint32_t current_tick = HAL_GetTick();

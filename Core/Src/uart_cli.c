@@ -1154,6 +1154,7 @@ static void cmd_ui(const char *arg)
         { "home", UI_SCREEN_HOME, 0U },       { "widgets", UI_SCREEN_HOME, 1U },
         { "media", UI_SCREEN_HOME, 2U },      { "office", UI_SCREEN_HOME, 3U },
         { "music", UI_SCREEN_MUSIC, 0U },     { "radio", UI_SCREEN_RADIO, 0U },
+        { "vis", UI_SCREEN_VISUALIZER, 0U },  { "visualizer", UI_SCREEN_VISUALIZER, 0U },
         { "sound", UI_SCREEN_SOUND, 0U },     { "settings", UI_SCREEN_SETTINGS, 0U },
         { "files", UI_SCREEN_FILES, 0U },     { "games", UI_SCREEN_GAMES, 0U },
         { "notes", UI_SCREEN_NOTES, 0U },     { "todo", UI_SCREEN_TODO, 0U },
@@ -1174,7 +1175,7 @@ static void cmd_ui(const char *arg)
             return;
         }
     }
-    cli_puts("Usage: ui <home|widgets|media|office|music|radio|sound|settings|files|games|notes|todo|calc|pomodoro>\r\n");
+    cli_puts("Usage: ui <home|widgets|media|office|music|radio|vis|sound|settings|files|games|notes|todo|calc|pomodoro>\r\n");
 }
 
 static void cmd_snd(const char *arg)
@@ -1356,6 +1357,11 @@ static void cmd_snd(const char *arg)
         VS1053_MidiAllNotesOff();
         VS1053_ExitMidiMode();
         cli_puts("Done.\r\n");
+    }
+    else if (str_eq_ci(word, "alarm"))
+    {
+        Beeper_AlarmMelody();
+        cli_puts("Alarm melody triggered.\r\n");
     }
     else if (str_eq_ci(word, "vol"))
     {

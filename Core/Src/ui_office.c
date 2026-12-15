@@ -1548,8 +1548,8 @@ void UI_Office_Update(void)
             pomo_set_phase(POMO_PHASE_FOCUS, false);
         }
 
-        /* Alert via VS1053 speaker (if enabled) or buzzer + ESP32 WS2812 LED */
-        Beeper_BootMelody();
+        /* Alert via VS1053 speaker alarm melody (if enabled) or buzzer + ESP32 WS2812 LED */
+        Beeper_AlarmMelody();
         if (ESPCompanion_IsConnected())
         {
             (void)ESPCompanion_SetLedRgb(0U, was_focus ? 255U : 220U, was_focus ? 80U : 255U);

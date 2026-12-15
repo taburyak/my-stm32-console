@@ -111,6 +111,10 @@ uint32_t              AudioPlayer_GetRadioBufferPct(void);
 const char           *AudioPlayer_GetRadioInfo(void);
 void                  AudioPlayer_GetRadioStats(uint32_t *chunks, uint32_t *drops, uint32_t *underruns);
 
+/* ---- Live Audio Visualizer (16-band spectrum + stereo VU levels, 0..100) ---- */
+#define AUDIO_VIS_BANDS 16U
+void AudioPlayer_GetVisualizer(uint8_t bands[AUDIO_VIS_BANDS], uint8_t *vu_l, uint8_t *vu_r);
+
 #ifdef __cplusplus
 }
 #endif

@@ -607,6 +607,7 @@ void UIManager_Update(void)
     }
 
     UI_Media_KeysProcess();
+    UI_Media_VisualizerUpdate();
 
     static uint32_t last_status_tick = 0;
 
@@ -927,6 +928,11 @@ void UIManager_ShowScreen(UI_Screen_t screen)
             UI_Media_BuildRadioScreen();
             break;
 
+        case UI_SCREEN_VISUALIZER:
+            lv_label_set_text(g_ui_screen_title, "Visualizer");
+            UI_Media_BuildVisualizerScreen();
+            break;
+
         case UI_SCREEN_NOTES:
             lv_label_set_text(g_ui_screen_title, "Notes");
             UI_Office_BuildNotesScreen();
@@ -1152,16 +1158,6 @@ void UI_Ellipsize(char *dst, size_t dst_size, const char *src, uint32_t max_char
     }
 }
 
-/* Placeholder tile for a future feature: dimmed, not clickable and kept out of the focus group */
-static void Home_MakeTilePlaceholder(lv_obj_t *btn)
-{
-    lv_obj_remove_event_cb(btn, home_icon_event_cb);
-    lv_obj_clear_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(btn, lv_color_hex(0x1B2234), 0);
-    lv_obj_set_style_bg_opa(btn, LV_OPA_50, 0);
-    lv_obj_set_style_border_color(btn, lv_color_hex(0x455A64), 0);
-}
-
 static void Build_Media_Page(lv_obj_t *tile)
 {
     CCMRAM_BUF static AudioPlayer_Status_t st;
@@ -1211,15 +1207,16 @@ static void Build_Media_Page(lv_obj_t *tile)
                           (unsigned int)AudioSvc_GetVolume(), AudioSvc_SysModeName(AudioSvc_GetSysMode()));
     s_home_p2_btns[2] = s_btn;
 
-    /* Tile [3]: reserved (voice recorder / visualizer) */
-    lv_obj_t * x_btn = Create_Desktop_Shortcut(tile, 168, 102, LV_SYMBOL_PLUS, "More", 0x455A64U, UI_SCREEN_HOME);
-    lv_obj_t * x_lbl = lv_obj_get_child(x_btn, 0);
-    lv_label_set_recolor(x_lbl, true);
-    lv_label_set_text(x_lbl, "#90A4AE " LV_SYMBOL_PLUS " More#\n#607D8B Recorder#\n#607D8B Coming soon#");
-    Home_MakeTilePlaceholder(x_btn);
+    /* Tile [3]: Live 16-band Spectrum Visualizer */
+    lv_obj_t * v_btn = Create_Desktop_Shortcut(tile, 168, 102, LV_SYMBOL_IMAGE, "Visualizer", 0xFFAE00U, UI_SCREEN_VISUALIZER);
+    lv_obj_t * v_lbl = lv_obj_get_child(v_btn, 0);
+    lv_label_set_recolor(v_lbl, true);
+    lv_label_set_text_fmt(v_lbl, "#FFAE00 " LV_SYMBOL_IMAGE " Visual#\n#FFFFFF 16-Band EQ#\n#90A4AE %s#",
+                          (st.state == AUDIO_STATE_PLAYING) ? "Live Signal" : "Spectrum + VU");
+    s_home_p2_btns[3] = v_btn;
 
-    s_home_p2_btns[3] = Home_CreateNavBtn(tile, 16,  LV_SYMBOL_LEFT " Widgets", 0x00E5FFU, 1U);
-    s_home_p2_btns[4] = Home_CreateNavBtn(tile, 168, ". . o .  Office " LV_SYMBOL_RIGHT, 0xFFD600U, 3U);
+    s_home_p2_btns[4] = Home_CreateNavBtn(tile, 16,  LV_SYMBOL_LEFT " Widgets", 0x00E5FFU, 1U);
+    s_home_p2_btns[5] = Home_CreateNavBtn(tile, 168, ". . o .  Office " LV_SYMBOL_RIGHT, 0xFFD600U, 3U);
 }
 
 static void Build_Office_Page(lv_obj_t *tile)

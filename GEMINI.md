@@ -230,14 +230,14 @@ python tools/img2rgb565.py art.png -o sdk_apps/my_game.bmp --icon --dither
 - Built-in C-Script VM + on-device SD File Manager & Code Editor + interactive USART3 CLI (`uart_cli.c`).
 - VS1053 audio driver, background SD Music Player (albums, ID3, modes, multimedia keys), audio service (EQ/volume/system sounds in EEPROM), RT-MIDI game sequencer, and Internet Radio (`ESP32-C6` → `USART6` → `MM_EXT_RADIO_BUF` → `VS1053`).
 - ESP32-C6 Companion (ST7789 3-page HUD + Game HUD + WS2812, Wi-Fi 6, SNTP RTC sync, Open-Meteo Weather, Idle Screensaver, Web Studio SPA with editor/autocomplete/gamepad/screenshot/audio remote/OTA).
-- 4-page swipeable Home Dashboard (`Launcher`, `Widgets` [Weather/Calendar/SpeedTest/Timer], `Media` [Music/Sound/Radio], `Office` [Notes/Todo/Calculator/Pomodoro]).
+- 4-page swipeable Home Dashboard (`Launcher`, `Widgets` [Weather/Calendar/SpeedTest/Timer], `Media` [Music/Radio/Sound/Visualizer], `Office` [Notes/Todo/Calculator/Pomodoro]).
 
 ### Next Priorities
 - [~] **Architecture portability & hardware-capability revision**: Phase 1 done (`board_config.h`, `board_caps.h/.c`, UI split into modular `ui_*.c`, zero-warning build, synced docs); next: Phase 2 (`bsp/` adapters) & Phase 3 (MCU migration guide).
 - [ ] **Pinned W25Q128 Games & Assets Library** (postponed until catalog persistence, non-overlapping regions, SPI timing, and recovery are validated independently of Games UI).
 
 ### Later / Engineering Hygiene
-- [ ] **VS1053 extras**: alarm/timer speaker melody, VLSI patch package (FLAC + fixes), spectrum visualizer, voice recorder.
+- [ ] **VS1053 extras**: VLSI patch package (FLAC + fixes), voice recorder.
 - [ ] **LittleFS on W25Q128 + VFS** (`/sd`, `/flash`) & key-value store.
 - [ ] **ESP32-C6 E5**: BLE 5 gamepad/keyboard bridge, ESP-NOW wireless multiplayer, Google Calendar event sync.
 - [ ] **System extras**: per-screen wallpapers, USB hub / USB MSC device mode, TE sync, Ethernet + LwIP, app GPIO API activation, relocatable modules/overlays, UART link multiplayer.

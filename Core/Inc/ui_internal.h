@@ -75,14 +75,16 @@ void UI_Games_ResetPointers(void);
 void UI_Games_BuildScreen(void);
 void UI_Games_PopulateGrid(void);
 
-/* ---- Module: ui_media.c (Sound Settings, Media Keys, Music, Radio) ---- */
+/* ---- Module: ui_media.c (Sound Settings, Media Keys, Music, Radio, Visualizer) ---- */
 void UI_Media_ResetPointers(void);
 void UI_Media_BuildSoundScreen(void);
 void UI_Media_BuildMusicScreen(void);
 void UI_Media_BuildRadioScreen(void);
+void UI_Media_BuildVisualizerScreen(void);
 void UI_Media_KeysProcess(void);
 void UI_Media_MusicUpdate(void);
 void UI_Media_RadioUpdate(void);
+void UI_Media_VisualizerUpdate(void);
 
 /* ---- Module: ui_widgets.c (Weather, Calendar, SpeedTest, Timer) ---- */
 void        UI_Widgets_ResetPointers(void);
