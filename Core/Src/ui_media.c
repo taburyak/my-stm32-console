@@ -32,15 +32,11 @@ static lv_obj_t *s_rad_list       = NULL;
 static lv_obj_t *s_vis_lbl_title  = NULL;
 static lv_obj_t *s_vis_lbl_info   = NULL;
 static lv_obj_t *s_vis_lbl_play   = NULL;
-static lv_obj_t *s_vis_bars[AUDIO_VIS_BANDS]  = {NULL};
-static lv_obj_t *s_vis_peaks[AUDIO_VIS_BANDS] = {NULL};
-static lv_obj_t *s_vis_vu_l_bar   = NULL;
-static lv_obj_t *s_vis_vu_r_bar   = NULL;
+static lv_obj_t *s_vis_panel      = NULL;
+static uint8_t   s_vis_band_val[AUDIO_VIS_BANDS];
 static uint8_t   s_vis_peak_val[AUDIO_VIS_BANDS];
-static int16_t   s_vis_prev_h[AUDIO_VIS_BANDS];
-static int16_t   s_vis_prev_ph[AUDIO_VIS_BANDS];
-static uint8_t   s_vis_prev_vu_l  = 0xFFU;
-static uint8_t   s_vis_prev_vu_r  = 0xFFU;
+static uint8_t   s_vis_vu_l_val   = 0U;
+static uint8_t   s_vis_vu_r_val   = 0U;
 static uint32_t  s_vis_last_draw  = 0U;
 static uint32_t  s_vis_last_meta  = 0U;
 
@@ -65,10 +61,7 @@ void UI_Media_ResetPointers(void)
     s_vis_lbl_title  = NULL;
     s_vis_lbl_info   = NULL;
     s_vis_lbl_play   = NULL;
-    s_vis_vu_l_bar   = NULL;
-    s_vis_vu_r_bar   = NULL;
-    memset(s_vis_bars, 0, sizeof(s_vis_bars));
-    memset(s_vis_peaks, 0, sizeof(s_vis_peaks));
+    s_vis_panel      = NULL;
 }
 
 /* ==========================================================================
@@ -1175,8 +1168,93 @@ typedef enum {
     VIS_ACT_BACK
 } Vis_Action_t;
 
-#define VIS_PANEL_H  96
+#define VIS_PANEL_H  118
+#define VIS_BAR_BASE 96
 #define VIS_BAR_MAXH 86
+
+static const uint32_t s_vis_bar_colors[AUDIO_VIS_BANDS] = {
+    0x00E5FFU, 0x00E5D4U, 0x00F2AAU, 0x00FF66U,
+    0x44FF44U, 0x88FF22U, 0xCCFF00U, 0xFFD600U,
+    0xFFAE00U, 0xFF8800U, 0xFF6622U, 0xFF4466U,
+    0xFF40AAU, 0xFF40FFU, 0xCC66FFU, 0x9988FFU
+};
+
+static void vis_panel_draw_cb(lv_event_t *e)
+{
+    lv_obj_t      *obj = lv_event_get_target(e);
+    lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+    if (ctx == NULL)
+    {
+        return;
+    }
+
+    lv_area_t coords;
+    lv_obj_get_coords(obj, &coords);
+    int16_t ox = coords.x1;
+    int16_t oy = coords.y1;
+
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.radius       = 0;
+    dsc.border_width = 0;
+    dsc.bg_opa       = LV_OPA_COVER;
+
+    /* 16 spectrum bars + 2 px peak-hold caps (single flat-rect pass, zero child objects) */
+    for (uint32_t i = 0U; i < AUDIO_VIS_BANDS; i++)
+    {
+        int16_t bx = (int16_t)(ox + 9 + (int16_t)(i * 18U));
+        int16_t h  = (int16_t)(((uint32_t)s_vis_band_val[i] * VIS_BAR_MAXH) / 100U);
+        if (h < 2) h = 2;
+
+        lv_area_t bar_a;
+        bar_a.x1    = bx;
+        bar_a.x2    = (int16_t)(bx + 13);
+        bar_a.y2    = (int16_t)(oy + VIS_BAR_BASE);
+        bar_a.y1    = (int16_t)(bar_a.y2 - h + 1);
+        dsc.bg_color = lv_color_hex(s_vis_bar_colors[i]);
+        lv_draw_rect(ctx, &dsc, &bar_a);
+
+        int16_t ph = (int16_t)(((uint32_t)s_vis_peak_val[i] * VIS_BAR_MAXH) / 100U);
+        if (ph < 2) ph = 2;
+        lv_area_t pk_a;
+        pk_a.x1     = bx;
+        pk_a.x2     = (int16_t)(bx + 13);
+        pk_a.y2     = (int16_t)(oy + VIS_BAR_BASE - ph - 1);
+        pk_a.y1     = (int16_t)(pk_a.y2 - 1);
+        dsc.bg_color = lv_color_hex(0xFFFFFFU);
+        lv_draw_rect(ctx, &dsc, &pk_a);
+    }
+
+    /* Stereo L / R VU tracks + fills inside the same draw pass */
+    int16_t vu_y1 = (int16_t)(oy + VIS_BAR_BASE + 8);
+    int16_t vu_y2 = (int16_t)(vu_y1 + 7);
+    lv_area_t bg_l = { (int16_t)(ox + 10), vu_y1, (int16_t)(ox + 145), vu_y2 };
+    lv_area_t bg_r = { (int16_t)(ox + 158), vu_y1, (int16_t)(ox + 293), vu_y2 };
+    dsc.bg_color = lv_color_hex(0x1E293BU);
+    lv_draw_rect(ctx, &dsc, &bg_l);
+    lv_draw_rect(ctx, &dsc, &bg_r);
+
+    if (s_vis_vu_l_val > 0U)
+    {
+        int16_t wl = (int16_t)(((uint32_t)s_vis_vu_l_val * 136U) / 100U);
+        if (wl > 0)
+        {
+            lv_area_t fl = { (int16_t)(ox + 10), vu_y1, (int16_t)(ox + 9 + wl), vu_y2 };
+            dsc.bg_color = lv_color_hex(0x00FF66U);
+            lv_draw_rect(ctx, &dsc, &fl);
+        }
+    }
+    if (s_vis_vu_r_val > 0U)
+    {
+        int16_t wr = (int16_t)(((uint32_t)s_vis_vu_r_val * 136U) / 100U);
+        if (wr > 0)
+        {
+            lv_area_t fr = { (int16_t)(ox + 158), vu_y1, (int16_t)(ox + 157 + wr), vu_y2 };
+            dsc.bg_color = lv_color_hex(0x00E5FFU);
+            lv_draw_rect(ctx, &dsc, &fr);
+        }
+    }
+}
 
 static void vis_key_cb(lv_event_t *e)
 {
@@ -1277,14 +1355,25 @@ static void vis_refresh_meta(void)
         char title[40];
         UI_Ellipsize(title, sizeof(title), st.title, 28U);
         lv_label_set_text_fmt(s_vis_lbl_title, "%s %s", st.is_radio ? "[RAD]" : "[MUS]", title);
-        lv_label_set_text_fmt(s_vis_lbl_info, "%s %lu.%lu kHz %lu kbps %s | %02lu:%02lu",
-                              (st.format != NULL) ? st.format : "AUD",
-                              (unsigned long)(st.sample_rate / 1000U),
-                              (unsigned long)((st.sample_rate % 1000U) / 100U),
-                              (unsigned long)st.kbps,
-                              st.stereo ? "ST" : "MO",
-                              (unsigned long)(st.decode_sec / 60U),
-                              (unsigned long)(st.decode_sec % 60U));
+        if (st.is_radio)
+        {
+            lv_label_set_text_fmt(s_vis_lbl_info, "Radio %lu kbps | Buf %lu%% | %02lu:%02lu",
+                                  (unsigned long)st.kbps,
+                                  (unsigned long)AudioPlayer_GetRadioBufferPct(),
+                                  (unsigned long)(st.decode_sec / 60U),
+                                  (unsigned long)(st.decode_sec % 60U));
+        }
+        else
+        {
+            lv_label_set_text_fmt(s_vis_lbl_info, "%s %lu.%lu kHz %lu kbps %s | %02lu:%02lu",
+                                  (st.format != NULL) ? st.format : "AUD",
+                                  (unsigned long)(st.sample_rate / 1000U),
+                                  (unsigned long)((st.sample_rate % 1000U) / 100U),
+                                  (unsigned long)st.kbps,
+                                  st.stereo ? "ST" : "MO",
+                                  (unsigned long)(st.decode_sec / 60U),
+                                  (unsigned long)(st.decode_sec % 60U));
+        }
         if (s_vis_lbl_play != NULL)
         {
             lv_label_set_text(s_vis_lbl_play, (st.state == AUDIO_STATE_PLAYING) ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
@@ -1294,16 +1383,24 @@ static void vis_refresh_meta(void)
 
 void UI_Media_VisualizerUpdate(void)
 {
-    if (g_ui_current_screen != UI_SCREEN_VISUALIZER || s_vis_bars[0] == NULL)
+    if (g_ui_current_screen != UI_SCREEN_VISUALIZER || s_vis_panel == NULL)
     {
         return;
     }
-    uint32_t now = HAL_GetTick();
-    if ((now - s_vis_last_draw) < 55U)
+    uint32_t now      = HAL_GetTick();
+    bool     is_radio = AudioPlayer_IsRadioActive();
+    uint32_t interval = is_radio ? 140U : 100U;
+    if ((now - s_vis_last_draw) < interval)
     {
         return;
     }
     s_vis_last_draw = now;
+
+    /* Protect Internet Radio stream: skip redraw if buffer is low so USART6 drains immediately */
+    if (is_radio && AudioPlayer_GetRadioBufferPct() < 40U)
+    {
+        return;
+    }
 
     uint8_t bands[AUDIO_VIS_BANDS];
     uint8_t vu_l = 0U;
@@ -1317,52 +1414,49 @@ void UI_Media_VisualizerUpdate(void)
         vu_r = 0U;
     }
 
+    bool changed = false;
     for (uint32_t i = 0U; i < AUDIO_VIS_BANDS; i++)
     {
-        uint8_t v = bands[i];
-        if (v >= s_vis_peak_val[i])
+        uint8_t v = (uint8_t)((bands[i] / 3U) * 3U);
+        if (v != s_vis_band_val[i])
         {
-            s_vis_peak_val[i] = v;
+            s_vis_band_val[i] = v;
+            changed           = true;
         }
-        else if (s_vis_peak_val[i] > 3U)
+
+        uint8_t pk = s_vis_peak_val[i];
+        if (v >= pk)
         {
-            s_vis_peak_val[i] = (uint8_t)(s_vis_peak_val[i] - 3U);
+            pk = v;
+        }
+        else if (pk > 4U)
+        {
+            pk = (uint8_t)(pk - 4U);
         }
         else
         {
-            s_vis_peak_val[i] = 0U;
+            pk = 0U;
         }
-
-        int16_t h = (int16_t)((v * VIS_BAR_MAXH) / 100U);
-        if (h < 2) h = 2;
-        if (h != s_vis_prev_h[i])
+        if (pk != s_vis_peak_val[i])
         {
-            s_vis_prev_h[i] = h;
-            lv_obj_set_size(s_vis_bars[i], 14, h);
-            lv_obj_set_y(s_vis_bars[i], (int16_t)(VIS_PANEL_H - 4 - h));
-        }
-
-        int16_t ph = (int16_t)((s_vis_peak_val[i] * VIS_BAR_MAXH) / 100U);
-        if (ph < 2) ph = 2;
-        if (ph != s_vis_prev_ph[i])
-        {
-            s_vis_prev_ph[i] = ph;
-            lv_obj_set_y(s_vis_peaks[i], (int16_t)(VIS_PANEL_H - 6 - ph));
+            s_vis_peak_val[i] = pk;
+            changed           = true;
         }
     }
 
-    if (s_vis_vu_l_bar != NULL && vu_l != s_vis_prev_vu_l)
+    if (vu_l != s_vis_vu_l_val || vu_r != s_vis_vu_r_val)
     {
-        s_vis_prev_vu_l = vu_l;
-        lv_bar_set_value(s_vis_vu_l_bar, (int32_t)vu_l, LV_ANIM_OFF);
-    }
-    if (s_vis_vu_r_bar != NULL && vu_r != s_vis_prev_vu_r)
-    {
-        s_vis_prev_vu_r = vu_r;
-        lv_bar_set_value(s_vis_vu_r_bar, (int32_t)vu_r, LV_ANIM_OFF);
+        s_vis_vu_l_val = vu_l;
+        s_vis_vu_r_val = vu_r;
+        changed        = true;
     }
 
-    if ((now - s_vis_last_meta) >= 500U)
+    if (changed)
+    {
+        lv_obj_invalidate(s_vis_panel);
+    }
+
+    if ((now - s_vis_last_meta) >= 1000U)
     {
         s_vis_last_meta = now;
         vis_refresh_meta();
@@ -1372,14 +1466,10 @@ void UI_Media_VisualizerUpdate(void)
 void UI_Media_BuildVisualizerScreen(void)
 {
     uint32_t accent = g_ui_themes[g_ui_theme_id % UI_THEME_COUNT].title_col;
+    memset(s_vis_band_val, 0, sizeof(s_vis_band_val));
     memset(s_vis_peak_val, 0, sizeof(s_vis_peak_val));
-    for (uint32_t i = 0U; i < AUDIO_VIS_BANDS; i++)
-    {
-        s_vis_prev_h[i]  = -1;
-        s_vis_prev_ph[i] = -1;
-    }
-    s_vis_prev_vu_l = 0xFFU;
-    s_vis_prev_vu_r = 0xFFU;
+    s_vis_vu_l_val = 0U;
+    s_vis_vu_r_val = 0U;
 
     /* Header strip */
     s_vis_lbl_title = lv_label_create(g_ui_workspace);
@@ -1393,72 +1483,17 @@ void UI_Media_BuildVisualizerScreen(void)
     lv_obj_set_width(s_vis_lbl_info, 304);
     lv_obj_set_style_text_color(s_vis_lbl_info, lv_color_hex(accent), 0);
 
-    /* 16-Band Spectrum Panel */
-    lv_obj_t *panel = lv_obj_create(g_ui_workspace);
-    lv_obj_set_pos(panel, 8, 42);
-    lv_obj_set_size(panel, 304, VIS_PANEL_H);
-    lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(0x0A0F1A), 0);
-    lv_obj_set_style_border_color(panel, lv_color_hex(0x2E3B55), 0);
-    lv_obj_set_style_border_width(panel, 1, 0);
-    lv_obj_set_style_pad_all(panel, 0, 0);
-
-    static const uint32_t s_bar_colors[AUDIO_VIS_BANDS] = {
-        0x00E5FFU, 0x00E5D4U, 0x00F2AAU, 0x00FF66U,
-        0x44FF44U, 0x88FF22U, 0xCCFF00U, 0xFFD600U,
-        0xFFAE00U, 0xFF8800U, 0xFF6622U, 0xFF4466U,
-        0xFF40AAU, 0xFF40FFU, 0xCC66FFU, 0x9988FFU
-    };
-
-    for (uint32_t i = 0U; i < AUDIO_VIS_BANDS; i++)
-    {
-        int16_t bx = (int16_t)(9 + i * 18);
-
-        lv_obj_t *bar = lv_obj_create(panel);
-        lv_obj_set_pos(bar, bx, VIS_PANEL_H - 6);
-        lv_obj_set_size(bar, 14, 2);
-        lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_radius(bar, 2, 0);
-        lv_obj_set_style_border_width(bar, 0, 0);
-        lv_obj_set_style_pad_all(bar, 0, 0);
-        lv_obj_set_style_bg_color(bar, lv_color_hex(s_bar_colors[i]), 0);
-        s_vis_bars[i] = bar;
-
-        lv_obj_t *pk = lv_obj_create(panel);
-        lv_obj_set_pos(pk, bx, VIS_PANEL_H - 8);
-        lv_obj_set_size(pk, 14, 2);
-        lv_obj_clear_flag(pk, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_radius(pk, 1, 0);
-        lv_obj_set_style_border_width(pk, 0, 0);
-        lv_obj_set_style_pad_all(pk, 0, 0);
-        lv_obj_set_style_bg_color(pk, lv_color_hex(0xFFFFFF), 0);
-        s_vis_peaks[i] = pk;
-    }
-
-    /* Stereo L / R VU Meters */
-    lv_obj_t *lbl_l = lv_label_create(g_ui_workspace);
-    lv_obj_set_pos(lbl_l, 8, 144);
-    lv_obj_set_style_text_color(lbl_l, lv_color_hex(0x00FF66), 0);
-    lv_label_set_text(lbl_l, "L");
-
-    s_vis_vu_l_bar = lv_bar_create(g_ui_workspace);
-    lv_obj_set_pos(s_vis_vu_l_bar, 22, 148);
-    lv_obj_set_size(s_vis_vu_l_bar, 132, 9);
-    lv_bar_set_range(s_vis_vu_l_bar, 0, 100);
-    lv_obj_set_style_bg_color(s_vis_vu_l_bar, lv_color_hex(0x1E293B), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_vis_vu_l_bar, lv_color_hex(0x00FF66), LV_PART_INDICATOR);
-
-    lv_obj_t *lbl_r = lv_label_create(g_ui_workspace);
-    lv_obj_set_pos(lbl_r, 164, 144);
-    lv_obj_set_style_text_color(lbl_r, lv_color_hex(0x00E5FF), 0);
-    lv_label_set_text(lbl_r, "R");
-
-    s_vis_vu_r_bar = lv_bar_create(g_ui_workspace);
-    lv_obj_set_pos(s_vis_vu_r_bar, 180, 148);
-    lv_obj_set_size(s_vis_vu_r_bar, 132, 9);
-    lv_bar_set_range(s_vis_vu_r_bar, 0, 100);
-    lv_obj_set_style_bg_color(s_vis_vu_r_bar, lv_color_hex(0x1E293B), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_vis_vu_r_bar, lv_color_hex(0x00E5FF), LV_PART_INDICATOR);
+    /* Single-pass custom-drawn 16-Band Spectrum + Stereo VU Panel (zero child objects) */
+    s_vis_panel = lv_obj_create(g_ui_workspace);
+    lv_obj_set_pos(s_vis_panel, 8, 44);
+    lv_obj_set_size(s_vis_panel, 304, VIS_PANEL_H);
+    lv_obj_clear_flag(s_vis_panel, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_radius(s_vis_panel, 0, 0);
+    lv_obj_set_style_bg_color(s_vis_panel, lv_color_hex(0x0A0F1A), 0);
+    lv_obj_set_style_border_color(s_vis_panel, lv_color_hex(0x2E3B55), 0);
+    lv_obj_set_style_border_width(s_vis_panel, 1, 0);
+    lv_obj_set_style_pad_all(s_vis_panel, 0, 0);
+    lv_obj_add_event_cb(s_vis_panel, vis_panel_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
 
     /* Bottom transport bar */
     lv_obj_t *b_prev = vis_create_btn(8,   176, 56, LV_SYMBOL_PREV, VIS_ACT_PREV, 0x455A64);
